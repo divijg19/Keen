@@ -30,7 +30,7 @@ keen gid remotes    # Validate GitHub remote transports
 ```
 
 `gid` is also directly invocable once the multicall link is installed. It is
-read-only and never prints credentials. See the [gid guide](docs/gid.md).
+read-only and never prints credentials. See the [gid guide](docs/GID.md).
 
 ## Modes
 
@@ -65,10 +65,10 @@ keen --recent 7d      # Commits within duration (s, m, h, d, w)
 
 ## Documentation
 
-- [Usage Guide](docs/usage.md) — CLI flags, filtering, duration syntax
-- [Interactive Guide](docs/interactive.md) — Five surfaces, navigation, keymaps
-- [Output Guide](docs/output.md) — Renderer formats, responsive behavior
-- [gid Guide](docs/gid.md) — Identity diagnostics, transport policy, exit status
+- [Usage Guide](docs/USAGE.md) — CLI flags, filtering, duration syntax
+- [Interactive Guide](docs/INTERACTIVE.md) — Five surfaces, navigation, keymaps
+- [Output Guide](docs/OUTPUT.md) — Renderer formats, responsive behavior
+- [gid Guide](docs/GID.md) — Identity diagnostics, transport policy, exit status
 
 ## License
 

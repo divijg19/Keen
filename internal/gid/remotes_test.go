@@ -6,18 +6,16 @@ import (
 )
 
 func TestValidateTransport(t *testing.T) {
-	original := sshConfigOutput
-	t.Cleanup(func() { sshConfigOutput = original })
-	sshConfigOutput = func(host, user, port string) (string, error) {
+	resolve := func(host, user, port string) (string, error) {
 		switch host {
-		case "unknown":
-			return "hostname github.com\n", nil
 		case "gitlab.com":
 			return "hostname gitlab.com\n", nil
 		case "broken":
 			return "", errors.New("ssh: not found")
+		case "evil", "github-evil":
+			return "hostname evil.example\n", nil
 		}
-		return "hostname " + host + "\n", nil
+		return "hostname github.com\n", nil
 	}
 
 	cases := []struct {
@@ -32,7 +30,10 @@ func TestValidateTransport(t *testing.T) {
 		{"invalid port", "ssh://git@github-test:abc/owner/repo.git", "github-test", 1},
 		{"https github", "https://github.com/owner/repo.git", "github-test", 1},
 		{"canonical github not alias", "git@github.com:owner/repo.git", "github-test", 1},
-		{"resolved alias still wrong host", "git@unknown:owner/repo.git", "github-test", 1},
+		{"expected alias resolves elsewhere", "git@evil:owner/repo.git", "evil", 1},
+		{"github prefix unresolved", "git@github-evil:owner/repo.git", "github-test", 4},
+		{"github prefix expected but unresolved", "git@github-evil:owner/repo.git", "github-evil", 1},
+		{"github prefix resolved", "git@github-good:owner/repo.git", "github-good", 0},
 		{"non github alias ignored", "git@gitlab.com:owner/repo.git", "github-test", 4},
 		{"file ignored", "file:///tmp/repo", "github-test", 4},
 		{"file uppercase ignored", "FILE:///tmp/repo", "github-test", 4},
@@ -43,7 +44,7 @@ func TestValidateTransport(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := validateTransport(tc.url, tc.expected); got.code != tc.code {
+			if got := validateTransport(tc.url, tc.expected, resolve); got.code != tc.code {
 				t.Errorf("validateTransport(%q, %q) = %+v, want code %d", tc.url, tc.expected, got, tc.code)
 			}
 		})
@@ -51,16 +52,60 @@ func TestValidateTransport(t *testing.T) {
 }
 
 func TestValidateTransportPassesUserAndPortToSSH(t *testing.T) {
-	original := sshConfigOutput
-	t.Cleanup(func() { sshConfigOutput = original })
 	var gotHost, gotUser, gotPort string
-	sshConfigOutput = func(host, user, port string) (string, error) {
+	resolve := func(host, user, port string) (string, error) {
 		gotHost, gotUser, gotPort = host, user, port
 		return "hostname github.com\n", nil
 	}
-	validateTransport("ssh://git@unknown:2222/owner/repo.git", "github-test")
+	validateTransport("ssh://git@unknown:2222/owner/repo.git", "github-test", resolve)
 	if gotHost != "unknown" || gotUser != "git" || gotPort != "2222" {
 		t.Errorf("ssh resolver args = %q,%q,%q", gotHost, gotUser, gotPort)
+	}
+}
+
+func TestValidateTransportSkipsResolverForCanonicalHosts(t *testing.T) {
+	calls := 0
+	resolve := func(host, user, port string) (string, error) {
+		calls++
+		return "hostname github.com\n", nil
+	}
+	validateTransport("git@github.com:owner/repo.git", "github-test", resolve)
+	validateTransport("ssh://git@ssh.github.com/owner/repo.git", "github-test", resolve)
+	if calls != 0 {
+		t.Errorf("resolver called %d times for canonical hosts, want 0", calls)
+	}
+}
+
+func TestValidateSSHHost(t *testing.T) {
+	calls := 0
+	resolve := func(host, user, port string) (string, error) {
+		calls++
+		switch host {
+		case "good":
+			return "hostname github.com\n", nil
+		case "bad":
+			return "hostname evil.example\n", nil
+		}
+		return "", errors.New("ssh: not found")
+	}
+
+	cases := []struct {
+		host string
+		code int
+	}{
+		{"github.com", 0},
+		{"ssh.github.com", 0},
+		{"good", 0},
+		{"bad", 1},
+		{"broken", 1},
+	}
+	for _, tc := range cases {
+		if got := validateSSHHost(tc.host, resolve); got.code != tc.code {
+			t.Errorf("validateSSHHost(%q) = %+v, want code %d", tc.host, got, tc.code)
+		}
+	}
+	if calls != 3 {
+		t.Errorf("resolver calls = %d, want 3 (canonical hosts skipped)", calls)
 	}
 }
 

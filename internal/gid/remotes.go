@@ -2,7 +2,6 @@ package gid
 
 import (
 	"fmt"
-	"os/exec"
 	"regexp"
 	"strings"
 
@@ -13,22 +12,6 @@ var hostPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 
 func hostValid(host string) bool {
 	return hostPattern.MatchString(host)
-}
-
-// sshConfigOutput resolves an SSH host alias exactly as the OpenSSH client
-// would, without connecting. It is a variable so tests can inject aliases
-// without depending on the host's ~/.ssh/config.
-var sshConfigOutput = func(host, user, port string) (string, error) {
-	args := []string{"-G", "-o", "CanonicalizeHostname=no"}
-	if user != "" {
-		args = append(args, "-l", user)
-	}
-	if port != "" {
-		args = append(args, "-p", port)
-	}
-	args = append(args, "--", host)
-	out, err := exec.Command("ssh", args...).Output()
-	return string(out), err
 }
 
 var sshHostnamePattern = regexp.MustCompile(`(?i)^hostname (github\.com|ssh\.github\.com)\.?$`)
@@ -51,10 +34,11 @@ type transportIssue struct {
 }
 
 // validateTransport enforces the GitHub transport policy: a GitHub remote must
-// use SSH as git@<gid.sshHost>, and a non-canonical alias must resolve to
-// github.com or ssh.github.com. HTTPS GitHub remotes are policy violations;
-// non-GitHub remotes are outside the policy and produce no diagnostic.
-func validateTransport(raw, expectedHost string) transportIssue {
+// use SSH as git@<gid.sshHost>, and any alias other than the literal canonical
+// hosts must actually resolve to github.com or ssh.github.com. HTTPS GitHub
+// remotes are policy violations; non-GitHub remotes are outside the policy and
+// produce no diagnostic.
+func validateTransport(raw, expectedHost string, resolveSSH func(host, user, port string) (string, error)) transportIssue {
 	if strings.HasPrefix(strings.ToLower(raw), "file://") {
 		return transportIssue{code: 4}
 	}
@@ -68,12 +52,11 @@ func validateTransport(raw, expectedHost string) transportIssue {
 		parsed.Transport == "git+ssh" ||
 		parsed.Transport == "ssh+git"
 
-	if host != expectedHost && host != "github.com" && host != "ssh.github.com" &&
-		!strings.HasPrefix(host, "github-") {
+	if host != "github.com" && host != "ssh.github.com" {
 		if !sshTransport {
 			return transportIssue{code: 4}
 		}
-		config, err := sshConfigOutput(host, parsed.User, parsed.Port)
+		config, err := resolveSSH(host, parsed.User, parsed.Port)
 		if err != nil {
 			return transportIssue{
 				message: fmt.Sprintf("Could not determine whether '%s' is a GitHub SSH alias.", host),
@@ -81,6 +64,12 @@ func validateTransport(raw, expectedHost string) transportIssue {
 			}
 		}
 		if !sshResolvesToGitHub(config) {
+			if host == expectedHost {
+				return transportIssue{
+					message: fmt.Sprintf("SSH alias '%s' does not resolve to github.com.", host),
+					code:    1,
+				}
+			}
 			return transportIssue{code: 4}
 		}
 	}
@@ -95,6 +84,25 @@ func validateTransport(raw, expectedHost string) transportIssue {
 		return transportIssue{code: 0}
 	}
 	return transportIssue{message: "GitHub remote must use SSH as git@" + expectedHost + ".", code: 1}
+}
+
+// validateSSHHost verifies that a host used for authentication resolves to
+// GitHub before any connection is attempted. The literal canonical hosts need
+// no resolution; every alias is checked, including github-* names, because a
+// name prefix is not evidence of where it points.
+func validateSSHHost(host string, resolveSSH func(host, user, port string) (string, error)) transportIssue {
+	h := strings.TrimRight(strings.ToLower(host), ".")
+	if h == "github.com" || h == "ssh.github.com" {
+		return transportIssue{code: 0}
+	}
+	config, err := resolveSSH(h, "git", "")
+	if err != nil {
+		return transportIssue{message: fmt.Sprintf("Could not verify SSH host '%s'.", h), code: 1}
+	}
+	if !sshResolvesToGitHub(config) {
+		return transportIssue{message: fmt.Sprintf("SSH host '%s' does not resolve to github.com.", h), code: 1}
+	}
+	return transportIssue{code: 0}
 }
 
 func numeric(s string) bool {
@@ -161,7 +169,7 @@ func (s *session) remotes(mode string) int {
 				if mode == "info" {
 					continue
 				}
-				issue := validateTransport(url, expectedHost)
+				issue := validateTransport(url, expectedHost, s.probes.sshConfig)
 				switch issue.code {
 				case 0:
 					matched = true

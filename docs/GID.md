@@ -23,9 +23,14 @@ keen gid            # the same applet through the keen entrypoint
 | `gid ssh` | Verify SSH authentication. |
 | `gid help`, `-h`, `--help` | Show help. |
 
-`gid check` and `gid ssh` contact the network (SSH and the GitHub CLI). They are
-reserved for the authentication release; the current release reports them as
-unavailable. All other modes are local and read-only.
+`gid check` and `gid ssh` contact the network (SSH and the GitHub CLI). They
+verify the authenticated account against `gid.account` but never change
+configuration or credentials. All modes are read-only.
+
+Repository modes (`gid`, `gid remotes`, `gid check`) require a Git working
+tree. `gid ssh` needs only the account and SSH configuration, which Git also
+resolves outside a repository, so it can verify a global identity from any
+directory.
 
 ## Identity Model
 
@@ -42,10 +47,17 @@ unavailable. All other modes are local and read-only.
   `includeIf` in Git config, so `gid` reports the scope and origin of every
   setting rather than assuming a global value.
 
-A GitHub remote is accepted only when it uses SSH as `git@<gid.sshHost>`. An
-alias that is not the configured one must resolve (via the local SSH
-configuration) to `github.com` or `ssh.github.com`. Non-GitHub remotes are
+A GitHub remote is accepted only when it uses SSH as `git@<gid.sshHost>`.
+Every alias other than the literal `github.com` / `ssh.github.com` must
+actually resolve (via the local SSH configuration) to one of those hosts.
+A `github-*` name is not trusted by its prefix alone. Non-GitHub remotes are
 outside the policy and are listed without a transport verdict.
+
+Before `gid ssh` connects, it applies the same rule to `gid.sshHost`: a host
+that does not resolve to GitHub fails without opening a connection. When
+`gid.account` or `gid.sshHost` is overridden by repository-local configuration,
+`gid ssh` and `gid check` display that scope and origin, because those values
+select SSH keys and GitHub CLI credentials.
 
 ## Output
 
@@ -64,12 +76,22 @@ Color is used only when stdout is a terminal and `NO_COLOR` is unset.
 
 | Code | Meaning |
 |---|---|
-| `0` | Report produced; warnings do not fail. |
-| `1` | A check failed, Git is unavailable, or the directory is not a Git working tree. |
+| `0` | Report produced; `gid check` warnings do not fail. |
+| `1` | A check failed, Git is unavailable, or a repository mode is not in a Git working tree. |
 | `2` | Invalid invocation. |
 | `3` | Internal warning result (mapped to `0` by the mode wrappers). |
 
-## Availability
+`gid check` runs the identity, signing, remote, SSH, and GitHub CLI checks in
+order and summarizes them as `passed · warnings · failed`. It exits `1` only
+when at least one check fails.
 
-This release covers `gid`, `gid remotes`, and `gid help`. `gid ssh` and
-`gid check` are completed by the authentication release.
+## Notes
+
+- SSH verification uses a non-interactive, hardened probe: batch mode, strict
+  host-key checking, no agent forwarding, no port forwarding, no control
+  sockets, no local command execution, and no proxy redirection
+  (`ProxyCommand`/`ProxyJump` are cleared).
+- The GitHub CLI check asks the active token who it belongs to (`gh api user`);
+  it never lists stored accounts.
+- Embedded URL credentials are redacted, and environment overrides are shown
+  by name only.
