@@ -5,8 +5,11 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/divijg19/Keen/internal/gid"
 	"github.com/divijg19/Keen/internal/keen"
 )
 
@@ -78,7 +81,42 @@ func parseArgs(args []string) (keen.Options, error) {
 }
 
 func main() {
-	os.Exit(run(os.Args[1:]))
+	os.Exit(dispatch(os.Args[0], os.Args[1:]))
+}
+
+// appletName maps an invocation name to a toolkit applet. Multicall links
+// (gid, gcl, gn) select their applet by basename; every other name runs keen.
+func appletName(argv0 string) string {
+	name := strings.ToLower(filepath.Base(argv0))
+	name = strings.TrimSuffix(name, ".exe")
+	switch name {
+	case "gid", "gcl", "gn":
+		return name
+	}
+	return "keen"
+}
+
+// dispatch routes one invocation to its applet. The subcommand form
+// (`keen gid ...`) is always available, so direct links are a convenience
+// rather than a requirement.
+func dispatch(argv0 string, args []string) int {
+	switch appletName(argv0) {
+	case "gid":
+		return gid.Run(args, os.Stdout)
+	case "gcl", "gn":
+		fmt.Fprintf(os.Stderr, "%s: not available in this release\n", appletName(argv0))
+		return 2
+	}
+	if len(args) > 0 {
+		switch args[0] {
+		case "gid":
+			return gid.Run(args[1:], os.Stdout)
+		case "gcl", "gn":
+			fmt.Fprintf(os.Stderr, "%s: not available in this release\n", args[0])
+			return 2
+		}
+	}
+	return run(args)
 }
 
 // run executes the full CLI pipeline and reports the process exit status.
