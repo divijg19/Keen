@@ -109,6 +109,40 @@ func TestHelpListsApplets(t *testing.T) {
 	}
 }
 
+func TestDispatchAppletVersion(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		argv0 string
+		args  []string
+		want  string
+	}{
+		{"gid link", "gid", []string{"--version"}, "gid"},
+		{"gcl subcommand", "keen", []string{"gcl", "-version"}, "gcl"},
+		{"uppercase gn", "keen", []string{"GN", "--version"}, "gn"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, out := captureStdout(t, func() int {
+				return dispatch(tc.argv0, tc.args)
+			})
+			if code != 0 {
+				t.Errorf("exit = %d, want 0", code)
+			}
+			if want := tc.want + " " + version + "\n"; out != want {
+				t.Errorf("output = %q, want %q", out, want)
+			}
+		})
+	}
+}
+
+func TestDispatchSubcommandIsCaseInsensitive(t *testing.T) {
+	code, out := captureStdout(t, func() int {
+		return dispatch("keen", []string{"GID", "--help"})
+	})
+	if code != 0 || !strings.Contains(out, "Git and GitHub identity diagnostics.") {
+		t.Errorf("exit = %d, output = %q", code, out)
+	}
+}
+
 func TestDispatchKeenFallback(t *testing.T) {
 	code, out := captureStdout(t, func() int {
 		return dispatch("keen", []string{"-version"})

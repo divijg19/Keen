@@ -133,7 +133,7 @@ jobs:
           (cd /tmp/keen-smoke/demo && "$BIN" gid remotes >/dev/null)
 
       - name: Upload binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: keen-${{ matrix.goos }}-${{ matrix.goarch }}
           path: dist/keen_*
@@ -146,8 +146,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # Artifacts are zipped by upload-artifact (roughly 1 MB per Go binary);
+      # download-artifact extracts the raw binaries (~2-3 MB) for release.
       - name: Download binaries
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
 

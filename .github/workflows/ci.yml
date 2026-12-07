@@ -62,7 +62,7 @@ jobs:
       # -race executes the same suite as a plain run with instrumentation, so
       # CI runs it once. Release validation keeps the plain run.
       - name: Run tests with race detector
-        run: go test -count=1 -race ./...
+        run: go test -count=1 -race -shuffle=on ./...
 
       - name: Build binary
         run: go build -trimpath -ldflags "-X main.version=v0.0.0-test" -o /tmp/keen ./cmd/keen
@@ -82,14 +82,18 @@ jobs:
           tag=v0.0.0-test
           stage="$(mktemp -d)"
           bin="keen_${tag}_linux_amd64"
-          mkdir -p "${stage}/${tag}"
+          mkdir -p "${stage}/${tag}" "${stage}/bin"
           cp /tmp/keen "${stage}/${tag}/${bin}"
           (cd "${stage}/${tag}" && sha256sum "${bin}" > checksums.txt)
+          # A pre-existing entrypoint must be preserved, not deleted.
+          printf 'sentinel\n' > "${stage}/bin/gid"
           KEEN_INSTALL_BASE_URL="file://${stage}" \
           KEEN_INSTALL_LATEST_TAG="${tag}" \
             bash install.sh --bin-dir "${stage}/bin"
           test "$("${stage}/bin/keen" -version)" = "keen ${tag}"
           for applet in gid gcl gn; do "${stage}/bin/${applet}" --help >/dev/null; done
+          backup="$(find "${stage}/bin" -maxdepth 1 -name 'gid.bak.*' | head -n1)"
+          test -n "${backup}" && grep -q sentinel "${backup}"
 
       - name: Check diff hygiene
         run: git diff --check
