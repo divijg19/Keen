@@ -70,7 +70,7 @@ func TestRenderBrowseHeader(t *testing.T) {
 	if !strings.Contains(detail, "2 / 5") {
 		t.Errorf("detail header must carry its position hint: %q", detail)
 	}
-	if !strings.Contains(detail, "←/Esc back") {
+	if !strings.Contains(detail, "Enter history") {
 		t.Errorf("detail navigation hint missing: %q", detail)
 	}
 }
@@ -133,6 +133,19 @@ func TestInterpretSequence(t *testing.T) {
 		"\x1b[1;5C": keyScrollRight,
 		"\x1b[A":    keyUp,
 		"\x1b[B":    keyDown,
+		"j":         keyDown,
+		"k":         keyUp,
+		"g":         keyHome,
+		"G":         keyEnd,
+		"\x1b[5~":   keyPageUp,
+		"\x1b[6~":   keyPageDown,
+		"\x1b[H":    keyHome,
+		"\x1b[1~":   keyHome,
+		"\x1bOH":    keyHome,
+		"\x1b[F":    keyEnd,
+		"\x1b[4~":   keyEnd,
+		"\x1bOF":    keyEnd,
+		"\x15":      keyClearFilter,
 		"\r":        keyEnter,
 		"\n":        keyEnter,
 		"\x7f":      keyBackspace,
@@ -229,7 +242,8 @@ func TestInteractiveFooterStableAcrossWidths(t *testing.T) {
 	for _, width := range []int{40, 60, 80, 120} {
 		for _, page := range []BrowsePage{BrowseList, BrowseDetail, BrowseCommitHistory, BrowseCommitDetail, BrowseChangedFiles} {
 			out := renderBrowse(browseSample(), 3, page, width)
-			if !strings.Contains(out, "quit") {
+			wantFooter := fitFooter(strings.TrimRight(renderFooter(page), "\n"), width)
+			if !strings.Contains(out, wantFooter) {
 				t.Errorf("width %d page %v lost footer:\n%q", width, page, out)
 			}
 			if !strings.Contains(out, "KEEN ›") {
@@ -271,8 +285,9 @@ func TestInteractiveHeightMatrix(t *testing.T) {
 			if !strings.Contains(lines[0], "KEEN ›") {
 				t.Errorf("height %d page %v lost its header:\n%q", h, page, out)
 			}
-			if last := lines[len(lines)-1]; !strings.Contains(last, "quit") {
-				t.Errorf("height %d page %v lost its footer, last line %q:\n%q", h, page, last, out)
+			wantFooter := fitFooter(strings.TrimRight(renderFooter(page), "\n"), 80)
+			if last := lines[len(lines)-1]; last != wantFooter {
+				t.Errorf("height %d page %v lost its footer, last line %q, want %q:\n%q", h, page, last, wantFooter, out)
 			}
 			if h >= 7 && len(lines) > h {
 				t.Errorf("height %d page %v rendered %d lines; chrome must fit:\n%q", h, page, len(lines), out)
@@ -295,8 +310,9 @@ func TestInteractiveWidthMatrix(t *testing.T) {
 			if !strings.Contains(out, "KEEN") {
 				t.Errorf("width %d page %v lost its header:\n%q", width, page, out)
 			}
-			if last := lastOutputLine(out); !strings.Contains(last, "quit") {
-				t.Errorf("width %d page %v lost its footer, last line %q:\n%q", width, page, last, out)
+			wantFooter := fitFooter(strings.TrimRight(renderFooter(page), "\n"), width)
+			if last := lastOutputLine(out); last != wantFooter {
+				t.Errorf("width %d page %v lost its footer, last line %q, want %q:\n%q", width, page, last, wantFooter, out)
 			}
 		}
 	}
@@ -491,6 +507,7 @@ func TestHeaderIndicatorSurvivesLongTitle(t *testing.T) {
 // Backspace, accept, clear, and the Ctrl+C quit path — and never the idle
 // List footer whose bindings do not apply mid-query.
 func TestFilterEditingFooter(t *testing.T) {
+	t.Setenv("COLUMNS", "80")
 	idle := newBrowserState(browseSample(), 3)
 	if got := idle.listFooter(); !strings.Contains(got, "Enter detail") {
 		t.Errorf("idle list footer = %q, want the List keymap", got)
@@ -510,8 +527,9 @@ func TestFilterEditingFooter(t *testing.T) {
 		t.Errorf("editing footer must not advertise idle actions: %q", got)
 	}
 	out := captureOutput(editing.render)
-	if last := lastOutputLine(out); !strings.Contains(last, "Ctrl+C quit") {
-		t.Errorf("filtering render must end with the editing footer, last line %q:\n%q", last, out)
+	wantFooter := fitFooter(strings.TrimRight(renderFilterFooter(), "\n"), 80)
+	if last := lastOutputLine(out); last != wantFooter {
+		t.Errorf("filtering render must end with the editing footer, last line %q, want %q:\n%q", last, wantFooter, out)
 	}
 }
 
@@ -1595,8 +1613,9 @@ func TestFooterExemptFromHorizontalScroll(t *testing.T) {
 		if !strings.Contains(out, "KEEN ›") {
 			t.Errorf("page %v: header scrolled away at extreme offset:\n%q", page, out)
 		}
-		if last := lastOutputLine(out); !strings.Contains(last, "quit") {
-			t.Errorf("page %v: footer scrolled away at extreme offset, last line %q:\n%q", page, last, out)
+		want := fitFooter(strings.TrimRight(renderFooter(page), "\n"), 40)
+		if last := lastOutputLine(out); last != want {
+			t.Errorf("page %v: footer scrolled away at extreme offset, last line %q, want %q:\n%q", page, last, want, out)
 		}
 	}
 }
@@ -1614,25 +1633,26 @@ func TestInteractiveChromeFitsTerminalHeight(t *testing.T) {
 		state.history = manyTestCommits(30)
 		state.selectedCommit = 0
 		out := captureOutput(state.render)
-		assertChromeFitsHeight(t, out, h, "history")
+		assertChromeFitsHeight(t, out, h, "history", renderFooter(BrowseCommitHistory))
 
 		filtered := newBrowserState(manyTestRepos(30), 30)
 		filtered.filtering = true
 		filtered.filterQuery = "repo"
 		filtered.applyFilter()
 		out = captureOutput(filtered.render)
-		assertChromeFitsHeight(t, out, h, "filtered list")
+		assertChromeFitsHeight(t, out, h, "filtered list", renderFilterFooter())
 	}
 }
 
-func assertChromeFitsHeight(t *testing.T, out string, h int, what string) {
+func assertChromeFitsHeight(t *testing.T, out string, h int, what, footer string) {
 	t.Helper()
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
 	if !strings.Contains(lines[0], "KEEN ›") {
 		t.Errorf("%s at height %d lost its header:\n%q", what, h, out)
 	}
-	if last := lines[len(lines)-1]; !strings.Contains(last, "quit") {
-		t.Errorf("%s at height %d lost its footer, last line %q:\n%q", what, h, last, out)
+	want := fitFooter(strings.TrimRight(footer, "\n"), 80)
+	if last := lines[len(lines)-1]; last != want {
+		t.Errorf("%s at height %d lost its footer, last line %q, want %q:\n%q", what, h, last, want, out)
 	}
 	if len(lines) > h {
 		t.Errorf("%s rendered %d lines at height %d; chrome must fit:\n%q", what, len(lines), h, out)
@@ -1874,5 +1894,137 @@ func TestRunFilterIgnoresSelectionMovesWhileEditing(t *testing.T) {
 	}
 	if state.filterQuery != "" {
 		t.Errorf("filterQuery = %q, want empty (no printable input given)", state.filterQuery)
+	}
+}
+
+func TestMovePageAndEdges(t *testing.T) {
+	repos := make([]Repository, 10)
+	for i := range repos {
+		repos[i] = Repository{Name: fmt.Sprintf("r%d", i), Path: fmt.Sprintf("/tmp/r%d", i)}
+	}
+	state := newBrowserState(repos, len(repos))
+	state.viewportHeight = 10 // list body rows = 10 - 5 = 5
+
+	state.movePage(1)
+	if state.selected != 5 {
+		t.Errorf("page down selected = %d, want 5", state.selected)
+	}
+	state.movePage(-1)
+	if state.selected != 0 {
+		t.Errorf("page up selected = %d, want 0", state.selected)
+	}
+	state.moveToEdge(false)
+	if state.selected != 9 {
+		t.Errorf("end selected = %d, want 9", state.selected)
+	}
+	state.moveToEdge(true)
+	if state.selected != 0 {
+		t.Errorf("home selected = %d, want 0", state.selected)
+	}
+
+	state.page = BrowseCommitHistory
+	state.history = make([]Commit, 10)
+	state.selectedCommit = 0
+	state.viewportHeight = 10 // history body rows = 5 - 2 = 3
+	state.movePage(1)
+	if state.selectedCommit != 3 {
+		t.Errorf("history page down = %d, want 3", state.selectedCommit)
+	}
+	state.moveToEdge(false)
+	if state.selectedCommit != 9 {
+		t.Errorf("history end = %d, want 9", state.selectedCommit)
+	}
+	state.moveToEdge(true)
+	if state.selectedCommit != 0 {
+		t.Errorf("history home = %d, want 0", state.selectedCommit)
+	}
+
+	state.page = BrowseDetail
+	state.detailOffset = 0
+	state.viewportHeight = 10
+	state.movePage(1)
+	if state.detailOffset != 5 {
+		t.Errorf("detail page down = %d, want 5", state.detailOffset)
+	}
+	state.moveToEdge(false)
+	if state.detailOffset != 1<<30 {
+		t.Errorf("detail end = %d, want sentinel", state.detailOffset)
+	}
+	state.moveToEdge(true)
+	if state.detailOffset != 0 {
+		t.Errorf("detail home = %d, want 0", state.detailOffset)
+	}
+}
+
+func TestApplyFilterMatchesPathAndUpstream(t *testing.T) {
+	state := newBrowserState([]Repository{
+		{Name: "alpha", Path: "/work/alpha", Branch: "main"},
+		{Name: "beta", Path: "/personal/beta", Branch: "dev", Upstream: "origin/feature-x"},
+	}, 2)
+	for query, want := range map[string]string{
+		"personal":  "beta",
+		"feature-x": "beta",
+		"work":      "alpha",
+	} {
+		state.filterQuery = query
+		state.applyFilter()
+		if len(state.repos) != 1 || state.repos[0].Name != want {
+			t.Errorf("query %q matched %v, want %s", query, state.repos, want)
+		}
+	}
+}
+
+func TestFilterReadoutShowsMatchCount(t *testing.T) {
+	state := newBrowserState([]Repository{{Name: "one"}, {Name: "two"}, {Name: "three"}}, 3)
+	state.filterQuery = "t" // two and three
+	state.applyFilter()
+	if len(state.repos) != 2 {
+		t.Fatalf("filter matched %d repos, want 2", len(state.repos))
+	}
+	if content := state.renderListContent(); !strings.Contains(content, "(2 matches)") {
+		t.Errorf("plural readout missing:\n%s", content)
+	}
+
+	state.filterQuery = "two"
+	state.applyFilter()
+	if content := state.renderListContent(); !strings.Contains(content, "(1 match)") {
+		t.Errorf("singular readout missing:\n%s", content)
+	}
+}
+
+func TestRunFilterCtrlUClearsQuery(t *testing.T) {
+	state := newBrowserState(browseSample(), 3)
+	driveKeys(t, state, []struct {
+		action keyAction
+		raw    string
+	}{
+		{keyFilter, "/"},
+		{keyNone, "z"},
+		{keyClearFilter, "\x15"},
+		{keyQuit, "\x03"}, // Ctrl+C quits from editing
+	})
+	if state.filterQuery != "" {
+		t.Errorf("filterQuery = %q, want empty after Ctrl+U", state.filterQuery)
+	}
+	if len(state.repos) != 3 {
+		t.Errorf("repos after Ctrl+U = %d, want 3", len(state.repos))
+	}
+	if !state.filtering {
+		t.Error("Ctrl+U should clear the query without leaving filter editing")
+	}
+}
+
+func TestFitFooter(t *testing.T) {
+	if got := fitFooter("abcdef", 4); got != "abc…" {
+		t.Errorf("fitFooter narrow = %q", got)
+	}
+	if got := fitFooter("abcdef\n", 4); got != "abc…\n" {
+		t.Errorf("fitFooter narrow with newline = %q", got)
+	}
+	if got := fitFooter("abc", 10); got != "abc" {
+		t.Errorf("fitFooter wide = %q", got)
+	}
+	if got := fitFooter("abc", 0); got != "abc" {
+		t.Errorf("fitFooter unbounded = %q", got)
 	}
 }

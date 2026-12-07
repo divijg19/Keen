@@ -21,7 +21,9 @@ Changed Files (FILES)
 - **Enter**: Advance to child surface.
 - **`←` / `Esc`**: Return to parent surface (no-op on List; quit with `q`).
 - **`q` / `Ctrl+C`**: Quit from any level.
-- **`↑` / `↓`**: Move selection on List and History; scroll Detail, Commit Detail, and Changed Files content.
+- **`↑` / `↓` / `j` / `k`**: Move selection on List and History; scroll Detail, Commit Detail, and Changed Files content.
+- **`PageUp` / `PageDown`**: Move by one visible page on any surface.
+- **`Home` / `End` / `g` / `G`**: Jump to the first/last item, or the top/bottom of detail content.
 - **`H` / `L` / `Shift+←` / `Shift+→`**: Scroll horizontally across wide viewports.
 
 ## Surfaces
@@ -36,9 +38,10 @@ Changed Files (FILES)
 
 ## Interactive Filtering
 
-Press `/` while on the **List** surface to enter filter editing. Filter editing is a genuine text-entry state: the visible repository set filters against display identity and branch (case-insensitive substring; deterministic order preserved), and display identities re-resolve against the visible subset — filtering away one member of a name-collision group sheds the survivor's parent qualification until the query is cleared.
-- **Typing**: Appends printable characters to the query, including characters bound to actions outside editing (`q`, `/`, `H`, `L`). Multi-byte characters (CJK, emoji, accented) arrive as single characters.
+Press `/` while on the **List** surface to enter filter editing. Filter editing is a genuine text-entry state: the visible repository set filters against display identity, branch, path, and upstream (case-insensitive substring; deterministic order preserved), the readout shows the match count, and display identities re-resolve against the visible subset — filtering away one member of a name-collision group sheds the survivor's parent qualification until the query is cleared.
+- **Typing**: Appends printable characters to the query, including characters bound to actions outside editing (`q`, `/`, `H`, `L`, `j`, `k`, `g`, `G`). Multi-byte characters (CJK, emoji, accented) arrive as single characters.
 - **Backspace**: Removes the last query character (rune-safe).
+- **`Ctrl+U`**: Clears the query and restores the full set without leaving editing.
 - **`Esc`**: Clears the query and exits editing, restoring the full set.
 - **`Enter`**: Exits editing while keeping the current query active; press `Enter` again to inspect the selected repository.
 - **`Ctrl+C`**: Quits even while editing. A printable `q` is query text, not quit.
