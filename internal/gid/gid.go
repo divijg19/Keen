@@ -23,6 +23,12 @@ func Run(args []string, out io.Writer) int {
 // so tests can operate on isolated fixtures without changing the process
 // working directory.
 func RunIn(dir string, args []string, out io.Writer) int {
+	return runWithProbes(dir, args, out, defaultProbes())
+}
+
+// runWithProbes is RunIn with injectable external capabilities. Tests use it so
+// authentication checks never invoke ssh, gh, or the network.
+func runWithProbes(dir string, args []string, out io.Writer, p probes) int {
 	mode, ok := parseMode(args)
 	if !ok {
 		_, _ = fmt.Fprintln(out, usageLine)
@@ -37,21 +43,28 @@ func RunIn(dir string, args []string, out io.Writer) int {
 		return r.result("FAIL", "Git", "git is unavailable")
 	}
 	cfg := git.Config{Runner: git.Runner{Dir: dir}}
-	inside, err := cfg.InsideWorkTree()
-	if err != nil || !inside {
+	inside, _ := cfg.InsideWorkTree()
+	// `ssh` needs only account/transport configuration, which Git resolves
+	// outside a repository too. Every other mode inspects a repository.
+	if !inside && mode != "ssh" {
 		return r.result("FAIL", "Git", "Not inside a Git working tree")
 	}
-	root, err := cfg.Root()
-	if err != nil {
-		return r.result("FAIL", "Git", "Could not resolve the repository root")
+	root, branch := "", ""
+	if inside {
+		var err error
+		root, err = cfg.Root()
+		if err != nil {
+			return r.result("FAIL", "Git", "Could not resolve the repository root")
+		}
+		branch, _ = cfg.Branch()
 	}
-	branch, _ := cfg.Branch()
 	account, _, _ := cfg.Get("gid.account")
 	sshHost, _, _ := cfg.Get("gid.sshHost")
 
 	s := &session{
 		cfg:     cfg,
 		r:       r,
+		probes:  p,
 		root:    root,
 		branch:  branch,
 		account: account,
@@ -61,9 +74,10 @@ func RunIn(dir string, args []string, out io.Writer) int {
 	switch mode {
 	case "ssh":
 		r.heading("GID · SSH")
-		r.fields(2, 12, "SSH host", s.sshHost, "Expected", s.account)
+		fields := []string{"SSH host", s.sshHost, "Expected", s.account}
+		r.fields(2, 12, s.scopeFields(fields)...)
 		r.println()
-		return r.result("FAIL", "SSH", "Authentication checks are not available in this release")
+		return s.sshCheck()
 	case "remotes":
 		r.heading("GID · Remotes")
 		if code := s.remotes("remotes"); code == 1 {
@@ -72,9 +86,9 @@ func RunIn(dir string, args []string, out io.Writer) int {
 		return 0
 	case "check":
 		r.heading("GID · Check")
-		r.fields(2, 12, "Repository", filepath.Base(s.root), "Account", s.account)
-		r.println()
-		return r.result("FAIL", "Authentication", "SSH and GitHub CLI checks are not available in this release")
+		fields := []string{"Repository", filepath.Base(s.root), "Account", s.account}
+		r.fields(2, 12, s.scopeFields(fields)...)
+		return s.check()
 	default:
 		r.heading("GID")
 		r.fields(2, 12,
@@ -120,10 +134,29 @@ func branchLabel(branch string) string {
 type session struct {
 	cfg     git.Config
 	r       *renderer
+	probes  probes
 	root    string
 	branch  string
 	account string
 	sshHost string
+}
+
+// scopeFields appends advisory fields when gid.account or gid.sshHost comes
+// from repository-local configuration. Those values select SSH keys and gh
+// credentials, so their scope is part of the authentication context even
+// though it does not change the check count.
+func (s *session) scopeFields(fields []string) []string {
+	for _, key := range []string{"gid.account", "gid.sshHost"} {
+		entry, ok, err := s.cfg.GetWithOrigin(key)
+		if err != nil || !ok {
+			continue
+		}
+		if entry.Scope != "local" && entry.Scope != "worktree" {
+			continue
+		}
+		fields = append(fields, key, entry.Scope+" · "+entry.Origin)
+	}
+	return fields
 }
 
 func (s *session) identity() {

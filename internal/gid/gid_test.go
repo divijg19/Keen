@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/divijg19/Keen/internal/git"
 )
 
 // gidFixture creates an isolated repository with a complete identity
@@ -50,6 +52,12 @@ func gidFixture(t *testing.T) string {
 	gitIn(t, dir, "config", "gpg.format", "ssh")
 	gitIn(t, dir, "config", "commit.gpgsign", "true")
 	gitIn(t, dir, "config", "user.signingKey", "~/.ssh/id_test.pub")
+	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".ssh", "id_test.pub"), []byte("ssh-ed25519 AAAA"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	gitIn(t, dir, "remote", "add", "origin", "git@github-test:owner/repo.git")
 	return dir
 }
@@ -69,6 +77,41 @@ func runGid(t *testing.T, dir string, args ...string) (int, string) {
 	var out bytes.Buffer
 	code := RunIn(dir, args, &out)
 	return code, out.String()
+}
+
+func runGidProbes(t *testing.T, dir string, p probes, args ...string) (int, string) {
+	t.Helper()
+	var out bytes.Buffer
+	code := runWithProbes(dir, args, &out, p)
+	return code, out.String()
+}
+
+// fakeProbes supplies deterministic external capabilities. lookPath succeeds
+// for every command unless found is false.
+func fakeProbes(sshOutput string, sshExit int, ghLogin string, found bool) probes {
+	return probes{
+		lookPath: func(name string) (string, error) {
+			if !found {
+				return "", os.ErrNotExist
+			}
+			return "/usr/bin/" + name, nil
+		},
+		sshConfig: func(host, user, port string) (string, error) {
+			return "hostname github.com\n", nil
+		},
+		sshAuth: func(string) (string, int) { return sshOutput, sshExit },
+		ghLogin: func() (string, error) { return ghLogin, nil },
+	}
+}
+
+func testSession(t *testing.T, dir string) (*session, *bytes.Buffer) {
+	t.Helper()
+	buf := new(bytes.Buffer)
+	return &session{
+		cfg:  git.Config{Runner: git.Runner{Dir: dir}},
+		r:    newRenderer(buf),
+		root: dir,
+	}, buf
 }
 
 func TestHelp(t *testing.T) {
@@ -141,8 +184,9 @@ func TestDefaultInfoRedactsCredentials(t *testing.T) {
 
 func TestRemotesMode(t *testing.T) {
 	dir := gidFixture(t)
+	p := fakeProbes(successBanner, 1, "tester", true)
 
-	code, out := runGid(t, dir, "remotes")
+	code, out := runGidProbes(t, dir, p, "remotes")
 	if code != 0 {
 		t.Fatalf("gid remotes exit = %d\n%s", code, out)
 	}
@@ -153,7 +197,7 @@ func TestRemotesMode(t *testing.T) {
 	}
 
 	gitIn(t, dir, "remote", "set-url", "origin", "https://github.com/owner/repo.git")
-	code, out = runGid(t, dir, "remotes")
+	code, out = runGidProbes(t, dir, p, "remotes")
 	if code != 1 {
 		t.Errorf("https remote exit = %d, want 1\n%s", code, out)
 	}
@@ -162,7 +206,7 @@ func TestRemotesMode(t *testing.T) {
 	}
 
 	gitIn(t, dir, "remote", "remove", "origin")
-	code, out = runGid(t, dir, "remotes")
+	code, out = runGidProbes(t, dir, p, "remotes")
 	if code != 0 {
 		t.Errorf("no remotes exit = %d, want 0 (warning)\n%s", code, out)
 	}
@@ -191,18 +235,5 @@ func TestNotInWorkTree(t *testing.T) {
 	}
 	if !strings.Contains(out, "Not inside a Git working tree") {
 		t.Errorf("output = %q", out)
-	}
-}
-
-func TestAuthenticationModesAreExplicitlyUnavailable(t *testing.T) {
-	dir := gidFixture(t)
-	for _, mode := range []string{"ssh", "check"} {
-		code, out := runGid(t, dir, mode)
-		if code != 1 {
-			t.Errorf("gid %s exit = %d, want 1", mode, code)
-		}
-		if !strings.Contains(out, "not available in this release") {
-			t.Errorf("gid %s output = %q", mode, out)
-		}
 	}
 }
