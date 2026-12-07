@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/divijg19/Keen/internal/style"
 )
 
 // checkIdentity compares the effective author/committer identity with the
@@ -152,7 +154,14 @@ func (s *session) check() int {
 	if warnings == 1 {
 		label = "warning"
 	}
-	s.r.printf("\n  %d passed · %d %s · %d failed\n", passed, warnings, label, failed)
+	colored := func(n int, code string) string {
+		return s.r.st.Apply(code, fmt.Sprintf("%d", n))
+	}
+	s.r.printf("\n  %s passed · %s %s · %s failed\n",
+		colored(passed, style.BoldGreen),
+		colored(warnings, style.BoldYellow),
+		label,
+		colored(failed, style.BoldRed))
 	s.r.println("  Operational signing not tested.")
 	if failed == 0 {
 		return 0

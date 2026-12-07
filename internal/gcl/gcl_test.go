@@ -61,24 +61,33 @@ func testDeps(call *cloneCall, cloneErr error) deps {
 	}
 }
 
-func TestIsLink(t *testing.T) {
-	cases := map[string]bool{
-		"https://github.com/owner/repo.git":   true,
-		"ssh://git@github.com/owner/repo.git": true,
-		"git://github.com/owner/repo.git":     true,
-		"file:///tmp/repo":                    true,
-		"git@github.com:owner/repo.git":       true,
-		"github.com:owner/repo.git":           true,
+func TestNormalizeLink(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+		ok   bool
+	}{
+		{"https://github.com/owner/repo.git", "https://github.com/owner/repo.git", true},
+		{"ssh://git@github.com/owner/repo.git", "ssh://git@github.com/owner/repo.git", true},
+		{"git://github.com/owner/repo.git", "git://github.com/owner/repo.git", true},
+		{"file:///tmp/repo", "file:///tmp/repo", true},
+		{"git@github.com:owner/repo.git", "git@github.com:owner/repo.git", true},
+		{"github.com:owner/repo.git", "github.com:owner/repo.git", true},
+		{"github.com/owner/repo.git", "https://github.com/owner/repo.git", true},
 		// The scp-like heuristic also matches a Windows drive path; git
 		// itself decides whether it is a URL or a local path.
-		`C:\repo`:    true,
-		"owner/repo": false,
-		"--depth":    false,
-		"":           false,
+		{`C:\repo`, `C:\repo`, true},
+		{"owner/repo", "", false},
+		{"--depth", "", false},
+		{"", "", false},
 	}
-	for arg, want := range cases {
-		if got := isLink(arg); got != want {
-			t.Errorf("isLink(%q) = %v, want %v", arg, got, want)
+	for _, tc := range cases {
+		got, ok := normalizeLink(tc.in)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("normalizeLink(%q) = %q, %v; want %q, %v", tc.in, got, ok, tc.want, tc.ok)
+		}
+		if isLink(tc.in) != tc.ok {
+			t.Errorf("isLink(%q) disagrees with normalizeLink", tc.in)
 		}
 	}
 }
@@ -140,6 +149,10 @@ func TestRunIn(t *testing.T) {
 		{
 			name: "link with clone options", args: []string{"git@github.com:owner/repo.git", "--depth", "1"},
 			wantCode: 0, wantCalled: true, wantArgs: []string{"--depth", "1", "git@github.com:owner/repo.git"},
+		},
+		{
+			name: "github.com shorthand", args: []string{"github.com/owner/repo.git"},
+			wantCode: 0, wantCalled: true, wantArgs: []string{"https://github.com/owner/repo.git"},
 		},
 		{
 			name: "link does not read host config", args: []string{"https://github.com/owner/repo.git"},

@@ -153,11 +153,11 @@ func parseArgs(args []string) (options, error) {
 	if len(rest) < 1 {
 		return o, errUsage
 	}
-	if isLink(rest[0]) {
+	if link, ok := normalizeLink(rest[0]); ok {
 		if o.Host != "" || o.HTTPS {
 			return o, validationError{"--host and --https apply only to OWNER REPO, not to a clone link"}
 		}
-		o.Link = rest[0]
+		o.Link = link
 		o.CloneOptions = rest[1:]
 		return o, nil
 	}
@@ -179,12 +179,26 @@ func parseArgs(args []string) (options, error) {
 var scpLikePattern = regexp.MustCompile(`^(?:[^@/:]+@)?[^/:]+:.+$`)
 
 // isLink reports whether arg is a complete clone URL rather than an OWNER.
-// Clone options are never links (they start with "-").
 func isLink(arg string) bool {
+	_, ok := normalizeLink(arg)
+	return ok
+}
+
+// normalizeLink returns the clone URL for a link argument. A bare
+// github.com/OWNER/REPO address is completed with https://; every other link
+// form is returned unchanged. Clone options are never links (they start with
+// "-").
+func normalizeLink(arg string) (string, bool) {
 	if strings.HasPrefix(arg, "-") {
-		return false
+		return "", false
 	}
-	return strings.Contains(arg, "://") || scpLikePattern.MatchString(arg)
+	if strings.HasPrefix(strings.ToLower(arg), "github.com/") {
+		return "https://" + arg, true
+	}
+	if strings.Contains(arg, "://") || scpLikePattern.MatchString(arg) {
+		return arg, true
+	}
+	return "", false
 }
 
 // Output helpers discard I/O errors: these streams are the process's own

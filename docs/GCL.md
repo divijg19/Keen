@@ -12,6 +12,7 @@ gcl --https OWNER REPO
 gcl OWNER REPO --depth 1
 gcl git@github.com:OWNER/REPO.git
 gcl https://github.com/OWNER/REPO.git --depth 1
+gcl github.com/OWNER/REPO
 ```
 
 ## Usage
@@ -48,7 +49,9 @@ link. Anything containing `://` or matching Git's scp-like `[user@]host:path`
 syntax is treated as a link, including SSH links such as
 `git@github.com:OWNER/REPO.git`.
 
-- The link is passed to `git clone` unchanged; Keen does not rewrite it.
+- The link is passed to `git clone` unchanged; Keen does not rewrite it,
+  except that a bare `github.com/OWNER/REPO` address is completed with
+  `https://`.
 - `--host` and `--https` do not apply to links and are rejected with a usage
   error rather than silently ignored.
 - URL validation belongs to Git and SSH for an explicitly supplied link; the

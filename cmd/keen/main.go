@@ -42,7 +42,7 @@ func parseArgs(args []string) (keen.Options, error) {
 		_, _ = fmt.Fprintf(out, "Usage of %s:\n", fs.Name())
 		fs.PrintDefaults()
 		_, _ = fmt.Fprintln(out)
-		_, _ = fmt.Fprintln(out, "Applets (also invocable as keen <applet>):")
+		_, _ = fmt.Fprintln(out, "Applets (also invocable as keen <applet> or directly when installed):")
 		_, _ = fmt.Fprintln(out, "  gid   Git identity diagnostics")
 		_, _ = fmt.Fprintln(out, "  gcl   Account-aware GitHub clone")
 		_, _ = fmt.Fprintln(out, "  gn    Repository initialization")
@@ -110,25 +110,28 @@ func appletName(argv0 string) string {
 
 // dispatch routes one invocation to its applet. The subcommand form
 // (`keen gid ...`) is always available, so direct links are a convenience
-// rather than a requirement.
+// rather than a requirement. Applet names are case-insensitive, and each
+// applet accepts -version/--version through the shared version identity.
 func dispatch(argv0 string, args []string) int {
-	switch appletName(argv0) {
+	applet := appletName(argv0)
+	if applet == "keen" && len(args) > 0 {
+		switch name := strings.ToLower(args[0]); name {
+		case "gid", "gcl", "gn":
+			applet = name
+			args = args[1:]
+		}
+	}
+	if applet != "keen" && len(args) == 1 && (args[0] == "-version" || args[0] == "--version") {
+		fmt.Println(applet + " " + version)
+		return 0
+	}
+	switch applet {
 	case "gid":
 		return gid.Run(args, os.Stdout, os.Stderr)
 	case "gcl":
 		return gcl.Run(args, os.Stdout, os.Stderr)
 	case "gn":
 		return gn.Run(args, os.Stdout, os.Stderr)
-	}
-	if len(args) > 0 {
-		switch args[0] {
-		case "gid":
-			return gid.Run(args[1:], os.Stdout, os.Stderr)
-		case "gcl":
-			return gcl.Run(args[1:], os.Stdout, os.Stderr)
-		case "gn":
-			return gn.Run(args[1:], os.Stdout, os.Stderr)
-		}
 	}
 	return run(args)
 }

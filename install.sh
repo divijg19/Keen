@@ -180,18 +180,37 @@ verify_installed_version() {
 # A symlink is preferred (one binary), then a hardlink, then a copy for
 # filesystems that support neither.
 install_applets() {
-  local applet target
+  local applet target backup
   for applet in gid gcl gn; do
     target="${BIN_DIR}/${applet}"
-    rm -f "${target}"
-    if ln -s keen "${target}" 2>/dev/null; then
+    if [[ -L $target ]]; then
+      if [[ $(readlink -- "$target") == keen ]]; then
+        rm -f -- "$target"
+      else
+        backup="${target}.bak.$(date +%Y%m%d%H%M%S).$$"
+        mv -- "$target" "$backup"
+        echo "Backed up ${target} to ${backup}"
+      fi
+    elif [[ -e $target ]]; then
+      if cmp -s -- "${BIN_DIR}/keen" "$target"; then
+        rm -f -- "$target"
+      else
+        backup="${target}.bak.$(date +%Y%m%d%H%M%S).$$"
+        mv -- "$target" "$backup"
+        echo "Backed up ${target} to ${backup}"
+      fi
+    fi
+    if ln -s keen "$target" 2>/dev/null; then
+      echo "Linked ${target} -> keen"
       continue
     fi
-    if ln "${BIN_DIR}/keen" "${target}" 2>/dev/null; then
+    if ln "${BIN_DIR}/keen" "$target" 2>/dev/null; then
+      echo "Linked ${target} -> ${BIN_DIR}/keen"
       continue
     fi
-    cp "${BIN_DIR}/keen" "${target}"
-    chmod 0755 "${target}"
+    cp "${BIN_DIR}/keen" "$target"
+    chmod 0755 "$target"
+    echo "Copied ${target}"
   done
 }
 
