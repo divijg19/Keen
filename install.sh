@@ -42,7 +42,8 @@ Release assets are single verified binaries:
   keen_<version>_<os>_<arch>
 
 The installer verifies the downloaded binary against the release
-checksums.txt file before installing it.
+checksums.txt file before installing it, then creates the gid applet
+entrypoint.
 EOF
 }
 
@@ -175,6 +176,33 @@ verify_installed_version() {
   fi
 }
 
+# install_applets creates the direct invocation names for multicall applets.
+# A symlink is preferred (one binary), then a hardlink, then a copy for
+# filesystems that support neither.
+install_applets() {
+  local applet target
+  for applet in gid; do
+    target="${BIN_DIR}/${applet}"
+    rm -f "${target}"
+    if ln -s keen "${target}" 2>/dev/null; then
+      continue
+    fi
+    if ln "${BIN_DIR}/keen" "${target}" 2>/dev/null; then
+      continue
+    fi
+    cp "${BIN_DIR}/keen" "${target}"
+    chmod 0755 "${target}"
+  done
+}
+
+# verify_applets proves the entrypoints actually execute as their applets.
+verify_applets() {
+  local applet
+  for applet in gid; do
+    "${BIN_DIR}/${applet}" --help >/dev/null
+  done
+}
+
 path_hint() {
   case ":${PATH}:" in
     *":${BIN_DIR}:"*) return 0 ;;
@@ -227,8 +255,11 @@ main() {
   verify_checksum "${binary_path}" "${asset_name}" "${checksums_path}"
   install_binary "${binary_path}"
   verify_installed_version "${version}"
+  install_applets
+  verify_applets
   echo "Verified: ${asset_name}"
   echo "Installed: ${BIN_DIR}/keen"
+  echo "Applet:    ${BIN_DIR}/gid"
 
   path_hint || true
 }

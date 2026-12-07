@@ -4,10 +4,11 @@ package keen
 
 import (
 	"os"
-	"strconv"
 	"strings"
 	"syscall"
 	"unsafe"
+
+	"github.com/divijg19/Keen/internal/text"
 )
 
 // Manual termios layout for linux/amd64. The standard library's syscall
@@ -33,14 +34,9 @@ type termios struct {
 	Pad   [11]uint8
 }
 
-type winsize struct {
-	Row, Col, Xpixel, Ypixel uint16
-}
-
 const (
-	tcgets     = 0x5401
-	tcsets     = 0x5402
-	tiocgwinsz = 0x5413
+	tcgets = 0x5401
+	tcsets = 0x5402
 
 	istrip = 0o40
 	inlcr  = 0o100
@@ -112,7 +108,7 @@ func readKey() (keyAction, string, bool) {
 	raw := []byte{buf[0]}
 	// Hoist the sequence length: buf is reused for continuation reads, so
 	// re-evaluating the leader mid-loop would see continuation bytes.
-	need := utf8SequenceLen(buf[0])
+	need := text.UTF8SequenceLen(buf[0])
 	for len(raw) < need {
 		m, rerr := os.Stdin.Read(buf)
 		if rerr != nil || m == 0 {
@@ -145,32 +141,4 @@ func readTrailing() string {
 		}
 	}
 	return sb.String()
-}
-
-func terminalWidth() int {
-	var ws winsize
-	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, os.Stdin.Fd(), tiocgwinsz, uintptr(unsafe.Pointer(&ws)))
-	if errno == 0 && ws.Col > 0 {
-		return int(ws.Col)
-	}
-	if c := os.Getenv("COLUMNS"); c != "" {
-		if n, convErr := strconv.Atoi(c); convErr == nil && n > 0 {
-			return n
-		}
-	}
-	return 80
-}
-
-func terminalHeight() int {
-	var ws winsize
-	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, os.Stdin.Fd(), tiocgwinsz, uintptr(unsafe.Pointer(&ws)))
-	if errno == 0 && ws.Row > 0 {
-		return int(ws.Row)
-	}
-	if c := os.Getenv("LINES"); c != "" {
-		if n, convErr := strconv.Atoi(c); convErr == nil && n > 0 {
-			return n
-		}
-	}
-	return 24
 }

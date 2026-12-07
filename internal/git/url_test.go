@@ -30,6 +30,35 @@ func TestParseRemoteURL(t *testing.T) {
 	}
 }
 
+func FuzzParseRemoteURL(f *testing.F) {
+	for _, seed := range []string{
+		"git@github.com:owner/repo.git",
+		"ssh://git@github.com:22/owner/repo.git",
+		"https://user:pass@github.com/owner/repo.git",
+		"file:///tmp/repo",
+		"",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, raw string) {
+		_, _ = ParseRemoteURL(raw)
+	})
+}
+
+func FuzzRedactURL(f *testing.F) {
+	for _, seed := range []string{
+		"https://token@github.com/owner/repo.git",
+		"ssh://user:pass@example.com/r",
+		"git@github.com:owner/repo.git",
+		"",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, raw string) {
+		_ = RedactURL(raw)
+	})
+}
+
 func TestRedactURL(t *testing.T) {
 	cases := []struct{ raw, want string }{
 		{"https://user:secret@github.com/o/r.git", "https://[redacted]@github.com/o/r.git"},

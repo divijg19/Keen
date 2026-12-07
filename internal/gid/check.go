@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // checkIdentity compares the effective author/committer identity with the
@@ -108,18 +109,9 @@ func readableFile(path string) bool {
 func (s *session) check() int {
 	s.r.println()
 
-	checks := []func() int{
-		func() int { return s.checkIdentity("Author") },
-		func() int { return s.checkIdentity("Committer") },
-		s.signingCheck,
-		func() int { return s.remotes("check") },
-		s.sshCheck,
-		s.ghCheck,
-	}
-
 	passed, warnings, failed := 0, 0, 0
-	for _, check := range checks {
-		switch code := check(); code {
+	count := func(code int) {
+		switch code {
 		case 0:
 			passed++
 		case 3:
@@ -128,6 +120,33 @@ func (s *session) check() int {
 			failed++
 		}
 	}
+
+	for _, check := range []func() int{
+		func() int { return s.checkIdentity("Author") },
+		func() int { return s.checkIdentity("Committer") },
+		s.signingCheck,
+		func() int { return s.remotes("check") },
+	} {
+		count(check())
+	}
+
+	// SSH and GitHub CLI are independent network probes: run them
+	// concurrently, but buffer their output so the report keeps its
+	// canonical order and the shared renderer is never written from two
+	// goroutines.
+	sshRenderer, sshOutput := s.r.fork()
+	ghRenderer, ghOutput := s.r.fork()
+	var wg sync.WaitGroup
+	var sshCode, ghCode int
+	wg.Add(2)
+	go func() { defer wg.Done(); sshCode = s.sshCheckTo(sshRenderer) }()
+	go func() { defer wg.Done(); ghCode = s.ghCheckTo(ghRenderer) }()
+	wg.Wait()
+
+	s.r.print(sshOutput.String())
+	count(sshCode)
+	s.r.print(ghOutput.String())
+	count(ghCode)
 
 	label := "warnings"
 	if warnings == 1 {

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/divijg19/Keen/internal/text"
 )
 
 func TestRenderRichColumns(t *testing.T) {
@@ -168,7 +170,7 @@ func hasHeader(cols []richColumn, name string) bool {
 }
 
 func lineWidth(s string) int {
-	return stringCellWidth(s)
+	return text.StringCellWidth(s)
 }
 
 // TestRenderRichWidthMatrix pins the tiered adaptation contract across
@@ -201,7 +203,7 @@ func TestRenderRichWidthMatrix(t *testing.T) {
 		t.Run(fmt.Sprintf("width_%d", width), func(t *testing.T) {
 			out := renderRich(repos, len(repos), width)
 
-			cols := richLayout(width - stringCellWidth(reportIndent))
+			cols := richLayout(width - text.StringCellWidth(reportIndent))
 			if cols == nil {
 				// Canonical fallback: byte-identical to the grouped
 				// rendering, no table headers. Canonical output is unconstrained

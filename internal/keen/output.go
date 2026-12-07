@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/divijg19/Keen/internal/terminal"
+	"github.com/divijg19/Keen/internal/text"
 )
 
 const (
@@ -42,7 +45,7 @@ func upstreamLabel(repo Repository) string {
 // width: below the point where a coherent table is impossible, it degrades
 // silently to the canonical grouped report.
 func PrintRich(repositories []Repository, totalDiscovered int) {
-	width := terminalWidth()
+	width := terminal.Width()
 	fmt.Print(renderRich(repositories, totalDiscovered, width))
 }
 
@@ -100,7 +103,7 @@ func renderRich(repositories []Repository, totalDiscovered, width int) string {
 	if len(repositories) == 0 {
 		return "\n" + emptyMessage(totalDiscovered) + "\n"
 	}
-	cols := richLayout(width - stringCellWidth(reportIndent))
+	cols := richLayout(width - text.StringCellWidth(reportIndent))
 	if cols == nil {
 		return renderGrouped(repositories, width)
 	}
@@ -273,8 +276,8 @@ func richValues(r Repository) []string {
 }
 
 // fit truncates text to the column width and pads it to exactly that width.
-func (c richColumn) fit(text string) string {
-	return padCells(text, c.width, c.right)
+func (c richColumn) fit(value string) string {
+	return text.PadCells(value, c.width, c.right)
 }
 
 func richTable(repositories []Repository, cols []richColumn) string {
@@ -362,7 +365,7 @@ func commitLabel(repo Repository, budget int) string {
 		return ""
 	}
 	short := shortHash(repo.LastCommitHash)
-	avail := budget - stringCellWidth(short) - 1
+	avail := budget - text.StringCellWidth(short) - 1
 	if maxSubject := 40; avail > maxSubject {
 		avail = maxSubject
 	}
@@ -370,10 +373,10 @@ func commitLabel(repo Repository, budget int) string {
 		return short
 	}
 	subject := repo.LastCommitSubject
-	if stringCellWidth(subject) > avail {
-		// truncateCells already carries the ellipsis; appending another
+	if text.StringCellWidth(subject) > avail {
+		// text.TruncateCells already carries the ellipsis; appending another
 		// would print a doubled "……".
-		subject = truncateCells(subject, avail)
+		subject = text.TruncateCells(subject, avail)
 	}
 	return short + " " + subject
 }
@@ -408,9 +411,9 @@ func repositoryRow(repository Repository, width int, showTag bool) string {
 	}
 	// Cell-aware padding keeps CJK names and branches aligned; over-wide
 	// values spill exactly as before rather than truncating identity.
-	line.WriteString(padStartCells(repository.Name, 15))
+	line.WriteString(text.PadStartCells(repository.Name, 15))
 	line.WriteString(" (")
-	line.WriteString(padStartCells(branchUpstreamLabel(repository), 22))
+	line.WriteString(text.PadStartCells(branchUpstreamLabel(repository), 22))
 	line.WriteString(") ")
 	line.WriteString(aheadBehindLabel(repository))
 
@@ -418,7 +421,7 @@ func repositoryRow(repository Repository, width int, showTag bool) string {
 		if width <= 0 {
 			return 1 << 30
 		}
-		return width - stringCellWidth(reportIndent) - stringCellWidth(line.String())
+		return width - text.StringCellWidth(reportIndent) - text.StringCellWidth(line.String())
 	}
 	if repository.LastCommitHash != "" {
 		if rem := remaining(); rem >= 13 { // " | " + short hash + space + one subject rune
@@ -426,7 +429,7 @@ func repositoryRow(repository Repository, width int, showTag bool) string {
 		}
 	}
 	if repository.LastCommitTime != "" {
-		if rem := remaining(); rem >= 3+stringCellWidth(repository.LastCommitTime) {
+		if rem := remaining(); rem >= 3+text.StringCellWidth(repository.LastCommitTime) {
 			line.WriteString(" | " + repository.LastCommitTime)
 		}
 	}
@@ -494,12 +497,12 @@ func renderGrouped(repositories []Repository, width int) string {
 }
 
 func printGrouped(repositories []Repository) {
-	fmt.Print(renderGrouped(repositories, terminalWidth()))
+	fmt.Print(renderGrouped(repositories, terminal.Width()))
 }
 
 func printCompact(repositories []Repository) {
 	fmt.Println()
 	for _, repository := range repositories {
-		fmt.Print(repositoryRow(repository, terminalWidth(), true))
+		fmt.Print(repositoryRow(repository, terminal.Width(), true))
 	}
 }
