@@ -22,16 +22,18 @@ keen -r           # Rich columnar report adapting to terminal width
 keen -i           # Interactive repository investigation
 ```
 
-The identity applet is available through the same entrypoint:
+The identity and cloning applets are available through the same entrypoint:
 
 ```bash
-keen gid            # Git identity, signing, remotes, and configuration origins
-keen gid remotes    # Validate GitHub remote transports
+keen gid                    # Git identity, signing, remotes, and configuration origins
+keen gid remotes            # Validate GitHub remote transports
+keen gcl OWNER REPO         # Clone using the configured GitHub identity
 ```
 
-The installer creates a `gid` entrypoint linked to the multicall `keen`
-binary; `keen gid` is always available. `gid` is read-only and never prints
-credentials. See the [gid guide](docs/GID.md).
+The installer creates `gid` and `gcl` entrypoints linked to the multicall
+`keen` binary; `keen gid` and `keen gcl` are always available. `gid` is
+read-only and never prints credentials. See the [gid guide](docs/GID.md) and
+[gcl guide](docs/GCL.md).
 
 ## Modes
 
@@ -70,6 +72,7 @@ keen --recent 7d      # Commits within duration (s, m, h, d, w)
 - [Interactive Guide](docs/INTERACTIVE.md) — Five surfaces, navigation, keymaps
 - [Output Guide](docs/OUTPUT.md) — Renderer formats, responsive behavior
 - [gid Guide](docs/GID.md) — Identity diagnostics, transport policy, exit status
+- [gcl Guide](docs/GCL.md) — Account-aware cloning, host resolution, exit status
 
 ## License
 

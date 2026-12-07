@@ -2,28 +2,11 @@ package gid
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/divijg19/Keen/internal/git"
+	"github.com/divijg19/Keen/internal/github"
 )
-
-var hostPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
-
-func hostValid(host string) bool {
-	return hostPattern.MatchString(host)
-}
-
-var sshHostnamePattern = regexp.MustCompile(`(?i)^hostname (github\.com|ssh\.github\.com)\.?$`)
-
-func sshResolvesToGitHub(config string) bool {
-	for _, line := range strings.Split(config, "\n") {
-		if sshHostnamePattern.MatchString(strings.TrimSpace(line)) {
-			return true
-		}
-	}
-	return false
-}
 
 // transportIssue is the outcome of the GitHub transport policy. Code 0 passes,
 // 1 is a policy violation, 3 is unverifiable, and 4 means the URL is outside
@@ -43,10 +26,10 @@ func validateTransport(raw, expectedHost string, resolveSSH func(host, user, por
 		return transportIssue{code: 4}
 	}
 	parsed, ok := git.ParseRemoteURL(raw)
-	if !ok || !hostValid(parsed.Host) {
+	if !ok || !github.ValidHost(parsed.Host) {
 		return transportIssue{code: 4}
 	}
-	host := strings.TrimRight(strings.ToLower(parsed.Host), ".")
+	host := github.NormalizeHost(parsed.Host)
 	sshTransport := parsed.Transport == "" ||
 		parsed.Transport == "ssh" ||
 		parsed.Transport == "git+ssh" ||
@@ -63,7 +46,7 @@ func validateTransport(raw, expectedHost string, resolveSSH func(host, user, por
 				code:    3,
 			}
 		}
-		if !sshResolvesToGitHub(config) {
+		if !github.ResolvesToGitHub(config) {
 			if host == expectedHost {
 				return transportIssue{
 					message: fmt.Sprintf("SSH alias '%s' does not resolve to github.com.", host),
@@ -91,15 +74,12 @@ func validateTransport(raw, expectedHost string, resolveSSH func(host, user, por
 // no resolution; every alias is checked, including github-* names, because a
 // name prefix is not evidence of where it points.
 func validateSSHHost(host string, resolveSSH func(host, user, port string) (string, error)) transportIssue {
-	h := strings.TrimRight(strings.ToLower(host), ".")
-	if h == "github.com" || h == "ssh.github.com" {
-		return transportIssue{code: 0}
-	}
-	config, err := resolveSSH(h, "git", "")
+	h := github.NormalizeHost(host)
+	ok, err := github.VerifySSHHost(h, resolveSSH)
 	if err != nil {
 		return transportIssue{message: fmt.Sprintf("Could not verify SSH host '%s'.", h), code: 1}
 	}
-	if !sshResolvesToGitHub(config) {
+	if !ok {
 		return transportIssue{message: fmt.Sprintf("SSH host '%s' does not resolve to github.com.", h), code: 1}
 	}
 	return transportIssue{code: 0}
@@ -138,7 +118,7 @@ func (s *session) remotes(mode string) int {
 	var errors, warnings []string
 	matched := false
 	expectedHost := strings.TrimRight(strings.ToLower(s.sshHost), ".")
-	if mode != "info" && s.sshHost != "" && !hostValid(s.sshHost) {
+	if mode != "info" && s.sshHost != "" && !github.ValidHost(s.sshHost) {
 		errors = append(errors, "Invalid gid.sshHost: "+s.sshHost)
 	}
 

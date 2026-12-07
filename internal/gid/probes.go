@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/divijg19/Keen/internal/github"
 )
 
 // probes bundles the external capabilities authentication checks depend on.
@@ -20,25 +22,10 @@ type probes struct {
 func defaultProbes() probes {
 	return probes{
 		lookPath:  exec.LookPath,
-		sshConfig: defaultSSHConfig,
+		sshConfig: github.ResolveSSH,
 		sshAuth:   defaultSSHAuth,
 		ghLogin:   defaultGHLogin,
 	}
-}
-
-// defaultSSHConfig resolves an SSH host alias exactly as the OpenSSH client
-// would, without connecting.
-func defaultSSHConfig(host, user, port string) (string, error) {
-	args := []string{"-G", "-o", "CanonicalizeHostname=no"}
-	if user != "" {
-		args = append(args, "-l", user)
-	}
-	if port != "" {
-		args = append(args, "-p", port)
-	}
-	args = append(args, "--", host)
-	out, err := exec.Command("ssh", args...).Output()
-	return string(out), err
 }
 
 // defaultSSHAuth performs the hardened, non-interactive GitHub SSH probe. It

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/divijg19/Keen/internal/github"
 )
 
 // sshBannerPattern is GitHub's successful-authentication banner. It is parsed
@@ -45,7 +47,7 @@ func (s *session) sshCheck() int {
 }
 
 func (s *session) sshCheckTo(r *renderer) int {
-	if s.account == "" || !hostValid(s.sshHost) {
+	if s.account == "" || !github.ValidHost(s.sshHost) {
 		return r.result("FAIL", "SSH", "Verification requires gid.account and a valid gid.sshHost")
 	}
 	if _, err := s.probes.lookPath("ssh"); err != nil {
