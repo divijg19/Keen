@@ -59,56 +59,74 @@ func runWithProbes(dir string, args []string, out, errOut io.Writer, p probes) i
 		}
 		branch, _ = cfg.Branch()
 	}
-	account, _, _ := cfg.Get("gid.account")
-	sshHost, _, _ := cfg.Get("gid.sshHost")
+	accountEntry, _, _ := cfg.GetWithOrigin("gid.account")
+	hostEntry, _, _ := cfg.GetWithOrigin("gid.sshHost")
 
 	s := &session{
-		cfg:     cfg,
-		r:       r,
-		probes:  p,
-		root:    root,
-		branch:  branch,
-		account: account,
-		sshHost: sshHost,
+		cfg:          cfg,
+		r:            r,
+		probes:       p,
+		root:         root,
+		branch:       branch,
+		account:      accountEntry.Value,
+		sshHost:      hostEntry.Value,
+		accountEntry: accountEntry,
+		hostEntry:    hostEntry,
 	}
 
 	switch mode {
 	case "ssh":
-		r.heading("GID · SSH")
-		fields := []string{"SSH host", s.sshHost, "Expected", s.account}
-		r.fields(2, 12, s.scopeFields(fields)...)
-		r.println()
-		return s.sshCheck()
+		return s.runSSH()
 	case "remotes":
-		r.heading("GID · Remotes")
-		if code := s.remotes("remotes"); code == 1 {
-			return 1
-		}
-		return 0
+		return s.runRemotes()
 	case "check":
-		r.heading("GID · Check")
-		fields := []string{"Repository", filepath.Base(s.root), "Account", s.account}
-		r.fields(2, 12, s.scopeFields(fields)...)
-		return s.check()
+		return s.runCheck()
 	default:
-		r.heading("GID")
-		r.fields(2, 12,
-			"Root", shortPath(s.root),
-			"Branch", branchLabel(s.branch),
-			"Account", s.account)
-		s.identity()
-		s.signingInfo()
-		r.section("Authentication")
-		r.fields(2, 12, "SSH host", s.sshHost)
-		remoteStatus := s.remotes("info")
-		s.origins()
-		r.println()
-		r.println("  Configuration only. Run `gid check` for diagnostics.")
-		if remoteStatus == 1 {
-			return 1
-		}
-		return 0
+		return s.runInfo()
 	}
+}
+
+func (s *session) runSSH() int {
+	s.r.heading("GID · SSH")
+	fields := []string{"SSH host", s.sshHost, "Expected", s.account}
+	s.r.fields(2, 12, s.scopeFields(fields)...)
+	s.r.println()
+	return s.sshCheck()
+}
+
+func (s *session) runRemotes() int {
+	s.r.heading("GID · Remotes")
+	if s.remotes("remotes") == 1 {
+		return 1
+	}
+	return 0
+}
+
+func (s *session) runCheck() int {
+	s.r.heading("GID · Check")
+	fields := []string{"Repository", filepath.Base(s.root), "Account", s.account}
+	s.r.fields(2, 12, s.scopeFields(fields)...)
+	return s.check()
+}
+
+func (s *session) runInfo() int {
+	s.r.heading("GID")
+	s.r.fields(2, 12,
+		"Root", shortPath(s.root),
+		"Branch", branchLabel(s.branch),
+		"Account", s.account)
+	s.identity()
+	s.signingInfo()
+	s.r.section("Authentication")
+	s.r.fields(2, 12, "SSH host", s.sshHost)
+	remoteStatus := s.remotes("info")
+	s.origins()
+	s.r.println()
+	s.r.println("  Configuration only. Run `gid check` for diagnostics.")
+	if remoteStatus == 1 {
+		return 1
+	}
+	return 0
 }
 
 func parseMode(args []string) (string, bool) {
@@ -133,13 +151,15 @@ func branchLabel(branch string) string {
 }
 
 type session struct {
-	cfg     git.Config
-	r       *renderer
-	probes  probes
-	root    string
-	branch  string
-	account string
-	sshHost string
+	cfg          git.Config
+	r            *renderer
+	probes       probes
+	root         string
+	branch       string
+	account      string
+	sshHost      string
+	accountEntry git.Entry
+	hostEntry    git.Entry
 }
 
 // scopeFields appends advisory fields when gid.account or gid.sshHost comes
@@ -147,97 +167,19 @@ type session struct {
 // credentials, so their scope is part of the authentication context even
 // though it does not change the check count.
 func (s *session) scopeFields(fields []string) []string {
-	for _, key := range []string{"gid.account", "gid.sshHost"} {
-		entry, ok, err := s.cfg.GetWithOrigin(key)
-		if err != nil || !ok {
+	for _, item := range []struct {
+		key   string
+		entry git.Entry
+	}{
+		{"gid.account", s.accountEntry},
+		{"gid.sshHost", s.hostEntry},
+	} {
+		if item.entry.Scope != "local" && item.entry.Scope != "worktree" {
 			continue
 		}
-		if entry.Scope != "local" && entry.Scope != "worktree" {
-			continue
-		}
-		fields = append(fields, key, entry.Scope+" · "+entry.Origin)
+		fields = append(fields, item.key, item.entry.Scope+" · "+item.entry.Origin)
 	}
 	return fields
-}
-
-func (s *session) identity() {
-	s.r.section("Identity")
-	author, authorOK := s.cfg.Ident("AUTHOR", false)
-	committer, committerOK := s.cfg.Ident("COMMITTER", false)
-
-	var fields []string
-	shared := authorOK && committerOK && author == committer
-	if shared {
-		fields = append(fields, "Name", author.Name, "Email", author.Email)
-	}
-
-	for _, label := range []string{"Author", "Committer"} {
-		role := strings.ToUpper(label)
-		actual, actualOK := author, authorOK
-		if label == "Committer" {
-			actual, actualOK = committer, committerOK
-		}
-		expected, expectedOK := s.cfg.Ident(role, true)
-
-		description := "Matches configuration"
-		switch {
-		case !actualOK:
-			description = "Could not resolve a complete identity"
-		case !expectedOK:
-			description = "No complete configured identity"
-		case expected != actual:
-			description = "Differs from configuration; configured: " + expected.String()
-		}
-		if !shared && actualOK {
-			description = actual.String() + " (" + description + ")"
-		}
-		fields = append(fields, label, description)
-	}
-	s.r.fields(2, 12, fields...)
-}
-
-func (s *session) signingInfo() {
-	format, err := s.cfg.GetDefault("gpg.format", "openpgp")
-	if err != nil {
-		format = ""
-	}
-	autoSign := "invalid"
-	if enabled, err := s.cfg.GetBool("commit.gpgsign", false); err == nil {
-		if enabled {
-			autoSign = "true"
-		} else {
-			autoSign = "false"
-		}
-	}
-	key, _, _ := s.cfg.GetPath("user.signingKey")
-	defaultKey, _, _ := s.cfg.Get("gpg.ssh.defaultKeyCommand")
-
-	displayFormat := format
-	if format == "ssh" {
-		displayFormat = "SSH"
-	}
-	commits := "Disabled"
-	switch autoSign {
-	case "true":
-		commits = "Enabled"
-	case "invalid":
-		commits = "Invalid"
-	}
-
-	var fields []string
-	fields = append(fields, "Format", displayFormat)
-	switch {
-	case key != "":
-		fields = append(fields, "Key", shortPath(key))
-	case defaultKey != "":
-		fields = append(fields, "Key command", defaultKey)
-	default:
-		fields = append(fields, "Key", "")
-	}
-	fields = append(fields, "Commits", commits)
-
-	s.r.section("Signing")
-	s.r.fields(2, 12, fields...)
 }
 
 func (s *session) origins() {
@@ -257,12 +199,20 @@ func (s *session) origins() {
 		"core.sshCommand": true, "ssh.variant": true,
 	}
 
+	// One Git process resolves every origin; Git returns entries in
+	// resolution order, so the last value per key is the effective one.
+	entries, entriesErr := s.cfg.EntriesFor(keys)
+	last := make(map[string]git.Entry, len(entries))
+	for _, entry := range entries {
+		last[strings.ToLower(entry.Key)] = entry
+	}
+
 	var sources []string
 	groups := make(map[string][]string)
 	hasOverrides := false
 	for _, key := range keys {
-		entry, ok, err := s.cfg.GetWithOrigin(key)
-		if err != nil || !ok {
+		entry, ok := last[strings.ToLower(key)]
+		if !ok {
 			continue
 		}
 		if overrides[key] {
@@ -286,7 +236,9 @@ func (s *session) origins() {
 			s.r.printf("      %s\n", key)
 		}
 	}
-	if len(sources) == 0 {
+	if entriesErr != nil {
+		s.r.printf("  Could not read configuration origins: %v\n", entriesErr)
+	} else if len(sources) == 0 {
 		s.r.println("  No identity settings configured.")
 	}
 

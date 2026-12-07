@@ -2,6 +2,10 @@ package github
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -76,6 +80,38 @@ func TestResolvesToGitHub(t *testing.T) {
 	for config, want := range cases {
 		if got := ResolvesToGitHub(config); got != want {
 			t.Errorf("ResolvesToGitHub(%q) = %v, want %v", config, got, want)
+		}
+	}
+}
+
+func TestResolveSSH(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture is Unix-only")
+	}
+	bin := t.TempDir()
+	argsFile := filepath.Join(bin, "args")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$SSH_ARGS_FILE\"\necho 'hostname github.com'\n"
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("SSH_ARGS_FILE", argsFile)
+
+	out, err := ResolveSSH("alias", "git", "2222")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "hostname github.com") {
+		t.Errorf("output = %q", out)
+	}
+	raw, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := string(raw)
+	for _, want := range []string{"-G\n", "CanonicalizeHostname=no\n", "-l\ngit\n", "-p\n2222\n", "--\nalias\n"} {
+		if !strings.Contains(args, want) {
+			t.Errorf("ssh args missing %q:\n%s", want, args)
 		}
 	}
 }

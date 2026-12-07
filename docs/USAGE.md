@@ -23,6 +23,8 @@ go install github.com/divijg19/Keen/cmd/keen@latest
 
 All flags accept single- or double-dash forms (`-version`/`--version`, `-help`/`--help`, `-r`/`--r`).
 
+`keen` takes no positional arguments: selection is flag-driven and the workspace is always the current directory. An unexpected argument is a usage error rather than being silently ignored.
+
 ## Presentation Modes
 
 ```text

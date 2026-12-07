@@ -119,6 +119,54 @@ func TestRunInCreatesRepository(t *testing.T) {
 	}
 }
 
+func TestRunInNonEmptyDirectory(t *testing.T) {
+	base := gnEnv(t)
+	target := filepath.Join(base, "existing")
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "keep.txt"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out, errOut := runGN(t, base, gnDeps(), target)
+	if code != 0 {
+		t.Fatalf("exit = %d\nstderr: %s", code, errOut)
+	}
+	if !strings.Contains(errOut, "is not empty; initializing in place") {
+		t.Errorf("stderr missing non-empty note:\n%s", errOut)
+	}
+	if strings.Contains(out, "not empty") {
+		t.Errorf("note must stay on stderr:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(target, ".git")); err != nil {
+		t.Errorf("repository not initialized: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(target, "keep.txt")); err != nil || string(data) != "keep" {
+		t.Errorf("existing content changed: %q, %v", data, err)
+	}
+}
+
+func TestRunInNonEmptyNoteOnlyAfterValidation(t *testing.T) {
+	base := gnEnv(t)
+	writeGlobal(t, "") // no identity: validation must fail first
+	target := filepath.Join(base, "existing")
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "keep.txt"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, _, errOut := runGN(t, base, gnDeps(), target)
+	if code != 1 {
+		t.Errorf("exit = %d, want 1", code)
+	}
+	if strings.Contains(errOut, "not empty") {
+		t.Errorf("non-empty note must not appear before validation succeeds:\n%s", errOut)
+	}
+}
+
 func TestRunInReadsGlobalNotCallerLocal(t *testing.T) {
 	base := gnEnv(t)
 	mustGit(t, base, "init", "-q")
@@ -171,6 +219,15 @@ func TestRunInErrors(t *testing.T) {
 				}
 			},
 			wantCode: 1, wantErr: []string{"Git repository already exists"},
+		},
+		{
+			name: "unreadable identity config",
+			setup: func(t *testing.T, base, target string) {
+				if err := os.WriteFile(os.Getenv("GIT_CONFIG_GLOBAL"), []byte("[gid\naccount = x\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantCode: 1, wantErr: []string{"Could not read identity configuration"},
 		},
 		{
 			name:     "no identity",

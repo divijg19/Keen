@@ -22,6 +22,7 @@ func TestRunExitCodes(t *testing.T) {
 		{"flag error", []string{"--nope"}, 1},
 		{"help", []string{"-h"}, 0},
 		{"version", []string{"-version"}, 0},
+		{"unexpected positional", []string{"extra"}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := run(tc.args); got != tc.want {

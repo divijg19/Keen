@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/divijg19/Keen/internal/env"
 	"github.com/divijg19/Keen/internal/github"
 )
 
@@ -74,7 +75,7 @@ func defaultSSHAuth(host string) (string, int) {
 // It reports the token actually in use and never enumerates stored accounts.
 func defaultGHLogin() (string, error) {
 	cmd := exec.Command("gh", "api", "--hostname", "github.com", "--method", "GET", "user", "--jq", ".login")
-	cmd.Env = append(filteredEnv(os.Environ(),
+	cmd.Env = append(env.Filter(os.Environ(),
 		"GH_PROMPT_DISABLED", "GH_NO_UPDATE_NOTIFIER", "GH_NO_EXTENSION_UPDATE_NOTIFIER"),
 		"GH_PROMPT_DISABLED=1",
 		"GH_NO_UPDATE_NOTIFIER=1",
@@ -85,22 +86,4 @@ func defaultGHLogin() (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
-}
-
-// filteredEnv returns env with the named variables removed, so appended
-// overrides are authoritative instead of competing duplicates.
-func filteredEnv(env []string, keys ...string) []string {
-	drop := make(map[string]bool, len(keys))
-	for _, key := range keys {
-		drop[key] = true
-	}
-	out := make([]string, 0, len(env))
-	for _, entry := range env {
-		name, _, _ := strings.Cut(entry, "=")
-		if drop[name] {
-			continue
-		}
-		out = append(out, entry)
-	}
-	return out
 }

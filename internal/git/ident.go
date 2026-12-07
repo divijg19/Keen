@@ -4,6 +4,8 @@ import (
 	"os"
 	"regexp"
 	"strings"
+
+	"github.com/divijg19/Keen/internal/env"
 )
 
 // Identity is a resolved Git author or committer identity.
@@ -37,17 +39,22 @@ var (
 // here never reimplements them.
 func (c Config) Ident(role string, configured bool) (Identity, bool) {
 	args := make([]string, 0, 5)
-	env := os.Environ()
+	environ := os.Environ()
 	if configured {
 		args = append(args, "-c", "user.useConfigOnly=true")
-		env = withoutIdentityEnv(env, role)
+		environ = env.Filter(environ,
+			"EMAIL",
+			"GIT_"+role+"_NAME",
+			"GIT_"+role+"_EMAIL",
+			"GIT_"+role+"_DATE",
+		)
 	}
 	args = append(args, "var", "GIT_"+role+"_IDENT")
 	if c.GitDir != "" {
 		args = append([]string{"--git-dir", c.GitDir}, args...)
 	}
 
-	res := (Runner{Dir: c.Runner.Dir, Env: env}).Run(args...)
+	res := (Runner{Dir: c.Runner.Dir, Env: environ}).Run(args...)
 	if res.ExitCode != 0 || res.Err != nil {
 		return Identity{}, false
 	}
@@ -60,25 +67,4 @@ func (c Config) Ident(role string, configured bool) (Identity, bool) {
 		return Identity{}, false
 	}
 	return Identity{Name: parts[1], Email: parts[2]}, true
-}
-
-// withoutIdentityEnv removes the environment overrides that would otherwise
-// take precedence over configuration for role, plus EMAIL (the generic
-// fallback Git consults). Everything else is preserved verbatim.
-func withoutIdentityEnv(env []string, role string) []string {
-	drop := map[string]bool{
-		"EMAIL":                  true,
-		"GIT_" + role + "_NAME":  true,
-		"GIT_" + role + "_EMAIL": true,
-		"GIT_" + role + "_DATE":  true,
-	}
-	out := make([]string, 0, len(env))
-	for _, entry := range env {
-		name, _, _ := strings.Cut(entry, "=")
-		if drop[name] {
-			continue
-		}
-		out = append(out, entry)
-	}
-	return out
 }
