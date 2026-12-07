@@ -28,12 +28,13 @@ The identity and cloning applets are available through the same entrypoint:
 keen gid                    # Git identity, signing, remotes, and configuration origins
 keen gid remotes            # Validate GitHub remote transports
 keen gcl OWNER REPO         # Clone using the configured GitHub identity
+keen gn DIRECTORY           # Initialize a repository with the configured identity
 ```
 
-The installer creates `gid` and `gcl` entrypoints linked to the multicall
-`keen` binary; `keen gid` and `keen gcl` are always available. `gid` is
-read-only and never prints credentials. See the [gid guide](docs/GID.md) and
-[gcl guide](docs/GCL.md).
+The installer creates `gid`, `gcl`, and `gn` entrypoints linked to the
+multicall `keen` binary; the `keen <applet>` forms are always available. `gid`
+is read-only and never prints credentials. See the [gid guide](docs/GID.md),
+[gcl guide](docs/GCL.md), and [gn guide](docs/GN.md).
 
 ## Modes
 
@@ -73,6 +74,7 @@ keen --recent 7d      # Commits within duration (s, m, h, d, w)
 - [Output Guide](docs/OUTPUT.md) — Renderer formats, responsive behavior
 - [gid Guide](docs/GID.md) — Identity diagnostics, transport policy, exit status
 - [gcl Guide](docs/GCL.md) — Account-aware cloning, host resolution, exit status
+- [gn Guide](docs/GN.md) — Repository initialization, identity resolution, shell shims
 
 ## License
 

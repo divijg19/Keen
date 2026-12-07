@@ -8,7 +8,7 @@ import (
 // InsideWorkTree reports whether the runner's directory is inside a Git
 // working tree (not merely a bare repository).
 func (c Config) InsideWorkTree() (bool, error) {
-	res := c.Runner.Run("rev-parse", "--is-inside-work-tree")
+	res := c.run("rev-parse", "--is-inside-work-tree")
 	if res.ExitCode != 0 || res.Err != nil {
 		return false, nil
 	}
@@ -17,7 +17,7 @@ func (c Config) InsideWorkTree() (bool, error) {
 
 // Root returns the absolute top-level directory of the working tree.
 func (c Config) Root() (string, error) {
-	res := c.Runner.Run("rev-parse", "--show-toplevel")
+	res := c.run("rev-parse", "--show-toplevel")
 	if res.ExitCode != 0 || res.Err != nil {
 		return "", resultError("git rev-parse --show-toplevel", res)
 	}
@@ -26,7 +26,7 @@ func (c Config) Root() (string, error) {
 
 // Branch returns the current branch name, or "" for a detached HEAD.
 func (c Config) Branch() (string, error) {
-	res := c.Runner.Run("symbolic-ref", "--quiet", "--short", "HEAD")
+	res := c.run("symbolic-ref", "--quiet", "--short", "HEAD")
 	if res.ExitCode == 1 && res.Err != nil {
 		return "", nil // detached HEAD: quiet symbolic-ref exits 1
 	}
@@ -38,7 +38,7 @@ func (c Config) Branch() (string, error) {
 
 // Remotes lists configured remote names in Git's order.
 func (c Config) Remotes() ([]string, error) {
-	res := c.Runner.Run("remote")
+	res := c.run("remote")
 	if res.ExitCode != 0 || res.Err != nil {
 		return nil, resultError("git remote", res)
 	}
@@ -53,7 +53,7 @@ func (c Config) RemoteURLs(name string, push bool) ([]string, error) {
 		args = append(args, "--push")
 	}
 	args = append(args, "--", name)
-	res := c.Runner.Run(args...)
+	res := c.run(args...)
 	if res.ExitCode != 0 || res.Err != nil {
 		return nil, resultError("git remote get-url "+name, res)
 	}

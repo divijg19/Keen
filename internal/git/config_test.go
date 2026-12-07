@@ -191,6 +191,25 @@ func TestRepoFacts(t *testing.T) {
 	}
 }
 
+func TestConfigGitDirTargetsThatRepository(t *testing.T) {
+	caller, _ := testRepo(t)
+	target, _ := testRepo(t)
+	mustGit(t, caller, "config", "gid.account", "caller")
+	mustGit(t, target, "config", "gid.account", "target")
+
+	cfg := Config{
+		Runner: Runner{Dir: caller},
+		GitDir: filepath.Join(target, ".git"),
+	}
+	got, ok, err := cfg.Get("gid.account")
+	if err != nil || !ok {
+		t.Fatalf("Get = %q, %v, %v", got, ok, err)
+	}
+	if got != "target" {
+		t.Errorf("Get = %q, want target (caller config must not be inherited)", got)
+	}
+}
+
 func TestRunCarriesStderr(t *testing.T) {
 	dir, _ := testRepo(t)
 	_, err := Run(dir, "rev-parse", "--verify", "does-not-exist")

@@ -43,6 +43,9 @@ func (c Config) Ident(role string, configured bool) (Identity, bool) {
 		env = withoutIdentityEnv(env, role)
 	}
 	args = append(args, "var", "GIT_"+role+"_IDENT")
+	if c.GitDir != "" {
+		args = append([]string{"--git-dir", c.GitDir}, args...)
+	}
 
 	res := (Runner{Dir: c.Runner.Dir, Env: env}).Run(args...)
 	if res.ExitCode != 0 || res.Err != nil {
