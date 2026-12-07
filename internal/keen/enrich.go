@@ -1,32 +1,21 @@
 package keen
 
 import (
-	"bytes"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/divijg19/Keen/internal/git"
 )
 
-// runGit centralizes Git command execution through a single narrow abstraction
-// over exec.Command. It returns standard output as a string; on failure the
-// error carries Git's stderr so diagnostics name the cause without polluting
-// the parsed stdout contract.
+// runGit centralizes Git command execution through the shared read-only Git
+// boundary. It returns standard output as a string; on failure the error
+// carries Git's stderr so diagnostics name the cause without polluting the
+// parsed stdout contract.
 func runGit(dir string, args ...string) (string, error) {
-	cmdArgs := append([]string{"-C", dir}, args...)
-	cmd := exec.Command("git", cmdArgs...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	output, err := cmd.Output()
-	if err != nil {
-		if detail := strings.TrimSpace(stderr.String()); detail != "" {
-			return string(output), fmt.Errorf("%w: %s", err, detail)
-		}
-		return string(output), err
-	}
-	return string(output), nil
+	return git.Run(dir, args...)
 }
 
 // parseAheadBehind interprets `git rev-list --left-right --count` output: two
