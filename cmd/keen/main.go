@@ -11,6 +11,7 @@ import (
 
 	"github.com/divijg19/Keen/internal/gcl"
 	"github.com/divijg19/Keen/internal/gid"
+	"github.com/divijg19/Keen/internal/gn"
 	"github.com/divijg19/Keen/internal/keen"
 )
 
@@ -107,8 +108,7 @@ func dispatch(argv0 string, args []string) int {
 	case "gcl":
 		return gcl.Run(args, os.Stdout, os.Stderr)
 	case "gn":
-		fmt.Fprintln(os.Stderr, "gn: not available in this release")
-		return 2
+		return gn.Run(args, os.Stdout, os.Stderr)
 	}
 	if len(args) > 0 {
 		switch args[0] {
@@ -117,8 +117,7 @@ func dispatch(argv0 string, args []string) int {
 		case "gcl":
 			return gcl.Run(args[1:], os.Stdout, os.Stderr)
 		case "gn":
-			fmt.Fprintln(os.Stderr, "gn: not available in this release")
-			return 2
+			return gn.Run(args[1:], os.Stdout, os.Stderr)
 		}
 	}
 	return run(args)

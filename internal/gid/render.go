@@ -10,45 +10,26 @@ import (
 	"os"
 	"strings"
 
+	"github.com/divijg19/Keen/internal/style"
 	"github.com/divijg19/Keen/internal/terminal"
 	"github.com/divijg19/Keen/internal/text"
 )
 
-// ANSI sequences matching Fish's set_color output for the styles the original
-// implementation used. Color is applied only on a terminal and only when
-// NO_COLOR is unset.
-const (
-	styleNormal     = "\x1b[m"
-	styleBoldCyan   = "\x1b[36;1m"
-	styleBoldGreen  = "\x1b[32;1m"
-	styleBoldRed    = "\x1b[31;1m"
-	styleBoldYellow = "\x1b[33;1m"
-	styleDim        = "\x1b[2m"
-)
-
-// renderer owns one output stream, the color decision, and the wrapping width
-// for it. Width is zero (unbounded) for non-terminal output, so piped reports
-// stay stable and only interactive terminals wrap.
+// renderer owns one output stream, the styling decision, and the wrapping
+// width for it. Width is zero (unbounded) for non-terminal output, so piped
+// reports stay stable and only interactive terminals wrap.
 type renderer struct {
 	out   io.Writer
-	color bool
+	st    style.Style
 	width int
 }
 
 func newRenderer(out io.Writer) *renderer {
-	r := &renderer{out: out, color: colorEnabled(out)}
+	r := &renderer{out: out, st: style.For(out)}
 	if terminal.IsTerminalWriter(out) {
 		r.width = terminal.Width()
 	}
 	return r
-}
-
-func colorEnabled(out io.Writer) bool {
-	// NO_COLOR disables color by its presence, regardless of value.
-	if _, set := os.LookupEnv("NO_COLOR"); set {
-		return false
-	}
-	return terminal.IsTerminalWriter(out)
 }
 
 // Output helpers deliberately discard I/O errors: the report streams to a
@@ -70,24 +51,20 @@ func (r *renderer) println(args ...any) {
 // isolation so the final report can still be emitted in canonical order.
 func (r *renderer) fork() (*renderer, *bytes.Buffer) {
 	buf := &bytes.Buffer{}
-	return &renderer{out: buf, color: r.color, width: r.width}, buf
+	return &renderer{out: buf, st: r.st, width: r.width}, buf
 }
 
-func (r *renderer) paint(style string) {
-	if r.color {
-		r.print(style)
-	}
+func (r *renderer) paint(code string) {
+	r.st.Paint(r.out, code)
 }
 
 func (r *renderer) normal() {
-	if r.color {
-		r.print(styleNormal)
-	}
+	r.st.Normal(r.out)
 }
 
 func (r *renderer) heading(text string) {
 	r.print("  ")
-	r.paint(styleBoldCyan)
+	r.paint(style.BoldCyan)
 	r.print(text)
 	r.normal()
 	r.println()
@@ -141,7 +118,7 @@ func (r *renderer) fields(gutter, width int, pairs ...string) {
 			value = "Not set"
 		}
 		r.printf("%*s", gutter, "")
-		r.paint(styleDim)
+		r.paint(style.Dim)
 		r.printf("%-*s", width, label)
 		r.normal()
 		r.print("  ")
@@ -156,12 +133,12 @@ func (r *renderer) result(kind, label, message string, details ...string) int {
 	r.print("  ")
 	switch kind {
 	case "PASS":
-		r.paint(styleBoldGreen)
+		r.paint(style.BoldGreen)
 	case "WARN":
-		r.paint(styleBoldYellow)
+		r.paint(style.BoldYellow)
 		code = 3
 	case "FAIL":
-		r.paint(styleBoldRed)
+		r.paint(style.BoldRed)
 		code = 1
 	}
 	r.print(kind)

@@ -92,11 +92,11 @@ func TestShortPath(t *testing.T) {
 
 func TestColorOnlyOnTerminalAndWithoutNoColor(t *testing.T) {
 	var buf bytes.Buffer
-	if colorEnabled(&buf) {
+	if newRenderer(&buf).st.Enabled {
 		t.Error("buffer writer must not enable color")
 	}
 	t.Setenv("NO_COLOR", "1")
-	if colorEnabled(&buf) {
+	if newRenderer(&buf).st.Enabled {
 		t.Error("NO_COLOR must disable color")
 	}
 }

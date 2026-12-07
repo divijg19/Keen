@@ -24,6 +24,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          # Full history so the tagged commit can be checked against branches.
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v6
@@ -35,6 +38,18 @@ jobs:
           set -euo pipefail
           if [[ ! "${{ github.ref_name }}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Release tag must look like v1.2.3; got '${{ github.ref_name }}'" >&2
+            exit 1
+          fi
+
+      # Tags are cut on version branches before their PR merges, so main-only
+      # ancestry would reject the established workflow. Requiring any pushed
+      # branch still catches tags on unreviewed local commits.
+      - name: Require tagged commit on a pushed branch
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+          if ! git branch -r --contains "${GITHUB_SHA}" | grep -q 'origin/'; then
+            echo "Release tags must point to a commit on a pushed branch" >&2
             exit 1
           fi
 
@@ -106,6 +121,7 @@ jobs:
           "$BIN" --help >/dev/null
           "$BIN" gid --help >/dev/null
           "$BIN" gcl --help >/dev/null
+          "$BIN" gn --help >/dev/null
           rm -rf /tmp/keen-smoke && mkdir -p /tmp/keen-smoke/demo
           (
             cd /tmp/keen-smoke/demo

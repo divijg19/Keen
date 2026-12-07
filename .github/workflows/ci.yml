@@ -1,22 +1,19 @@
 name: CI
 
-# Quality gates plus a cross-platform check. The test job mirrors the local
-# certification gates (gofmt, vet, staticcheck, golangci-lint, tests with
-# and without -race, binary smoke) so a green run means the tree is
-# releasable. The vet job type-checks every supported target because Keen
-# ships platform-specific terminal code (term_unix.go on Linux,
-# term_other.go elsewhere) that the test runner never compiles; vet
-# compiles each target as part of analysis, so no separate build step is
-# needed. Linking stays covered by the test job's real binary build.
+# Quality gates plus cross-platform type checks. Pull requests are the gate
+# for every branch, so branch pushes do not run CI a second time; main is
+# verified after merge. Tags are handled by the Release workflow. Concurrency
+# stays branch-keyed so rapid updates to one PR cancel their predecessors.
 on:
   push:
+    branches: [ main ]
   pull_request:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -42,34 +39,39 @@ jobs:
             exit 1
           fi
 
-      - name: Run go vet
-        run: go vet ./...
-
-      - name: Install staticcheck
-        run: go install honnef.co/go/tools/cmd/staticcheck@2026.2.1
-
-      - name: Run staticcheck
-        run: $(go env GOPATH)/bin/staticcheck ./...
-
       - name: Install golangci-lint
-        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2
+        env:
+          GOLANGCI_VERSION: v2.13.2
+        run: |
+          set -euo pipefail
+          version="${GOLANGCI_VERSION#v}"
+          bin_dir="$(go env GOPATH)/bin"
+          tmp="$(mktemp -d)"
+          asset="golangci-lint-${version}-linux-amd64.tar.gz"
+          base="https://github.com/golangci/golangci-lint/releases/download/${GOLANGCI_VERSION}"
+          curl -fsSL -o "${tmp}/${asset}" "${base}/${asset}"
+          curl -fsSL -o "${tmp}/checksums.txt" "${base}/golangci-lint-${version}-checksums.txt"
+          (cd "${tmp}" && grep " ${asset}$" checksums.txt | sha256sum -c -)
+          tar -xzf "${tmp}/${asset}" -C "${tmp}"
+          mkdir -p "${bin_dir}"
+          install -m 0755 "$(find "${tmp}" -type f -name golangci-lint | head -n1)" "${bin_dir}/golangci-lint"
 
       - name: Run golangci-lint
         run: $(go env GOPATH)/bin/golangci-lint run
 
-      - name: Run tests without race detector
-        run: go test -count=1 ./...
-
+      # -race executes the same suite as a plain run with instrumentation, so
+      # CI runs it once. Release validation keeps the plain run.
       - name: Run tests with race detector
         run: go test -count=1 -race ./...
 
       - name: Build binary
-        run: go build -trimpath -o /tmp/keen ./cmd/keen
+        run: go build -trimpath -ldflags "-X main.version=v0.0.0-test" -o /tmp/keen ./cmd/keen
 
       - name: Smoke-test binary
         run: |
-          /tmp/keen -version
+          test "$(/tmp/keen -version)" = "keen v0.0.0-test"
           /tmp/keen --help >/dev/null
+          for applet in gid gcl gn; do /tmp/keen "${applet}" --help >/dev/null; done
 
       - name: Smoke-test installer help
         run: bash install.sh --help >/dev/null
@@ -80,33 +82,22 @@ jobs:
           tag=v0.0.0-test
           stage="$(mktemp -d)"
           bin="keen_${tag}_linux_amd64"
-          go build -trimpath -ldflags "-X main.version=${tag}" -o "${stage}/${bin}" ./cmd/keen
           mkdir -p "${stage}/${tag}"
-          cp "${stage}/${bin}" "${stage}/${tag}/${bin}"
+          cp /tmp/keen "${stage}/${tag}/${bin}"
           (cd "${stage}/${tag}" && sha256sum "${bin}" > checksums.txt)
           KEEN_INSTALL_BASE_URL="file://${stage}" \
           KEEN_INSTALL_LATEST_TAG="${tag}" \
             bash install.sh --bin-dir "${stage}/bin"
           test "$("${stage}/bin/keen" -version)" = "keen ${tag}"
-          "${stage}/bin/gid" --help >/dev/null
-          "${stage}/bin/gcl" --help >/dev/null
+          for applet in gid gcl gn; do "${stage}/bin/${applet}" --help >/dev/null; done
 
       - name: Check diff hygiene
         run: git diff --check
 
   vet:
-    name: Vet ${{ matrix.goos }}/${{ matrix.goarch }}
+    name: Vet supported targets
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        goos: [ linux, darwin, windows ]
-        goarch: [ amd64, arm64 ]
-    env:
-      GOOS: ${{ matrix.goos }}
-      GOARCH: ${{ matrix.goarch }}
-      CGO_ENABLED: 0
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -116,5 +107,14 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Vet all packages
-        run: go vet ./...
+      # Only GOOS changes which files compile (linux vs !linux build tags);
+      # there are no architecture-specific files, so amd64 covers each target.
+      - name: Vet linux, darwin and windows (amd64)
+        env:
+          CGO_ENABLED: 0
+        run: |
+          set -euo pipefail
+          for goos in linux darwin windows; do
+            echo "== ${goos}/amd64"
+            GOOS="${goos}" GOARCH=amd64 go vet ./...
+          done

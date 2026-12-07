@@ -72,12 +72,26 @@ func TestDispatchGclAppletAndSubcommand(t *testing.T) {
 	}
 }
 
-func TestDispatchUnimplementedApplet(t *testing.T) {
-	if code := dispatch("gn", nil); code != 2 {
-		t.Errorf("dispatch(gn) = %d, want 2", code)
-	}
-	if code := dispatch("keen", []string{"gn"}); code != 2 {
-		t.Errorf("dispatch(keen gn) = %d, want 2", code)
+func TestDispatchGnAppletAndSubcommand(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		argv0 string
+		args  []string
+	}{
+		{"applet link", "/usr/local/bin/gn", []string{"--help"}},
+		{"subcommand", "keen", []string{"gn", "--help"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, out := captureStdout(t, func() int {
+				return dispatch(tc.argv0, tc.args)
+			})
+			if code != 0 {
+				t.Errorf("exit = %d, want 0", code)
+			}
+			if !strings.Contains(out, "Usage: gn") {
+				t.Errorf("output missing gn help: %q", out)
+			}
+		})
 	}
 }
 
