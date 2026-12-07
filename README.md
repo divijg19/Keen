@@ -1,4 +1,4 @@
-# Keen
+# `Keen`
 
 Keen is a quiet, read-only workspace-orientation and repository-investigation CLI. It recursively discovers Git repositories beneath the current working directory and provides progressively deeper information about them.
 
@@ -28,6 +28,7 @@ The identity and cloning applets are available through the same entrypoint:
 keen gid                    # Git identity, signing, remotes, and configuration origins
 keen gid remotes            # Validate GitHub remote transports
 keen gcl OWNER REPO         # Clone using the configured GitHub identity
+keen gcl LINK              # Clone a full link (https://, ssh://, git@host:path)
 keen gn DIRECTORY           # Initialize a repository with the configured identity
 ```
 

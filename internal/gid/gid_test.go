@@ -75,14 +75,14 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 func runGid(t *testing.T, dir string, args ...string) (int, string) {
 	t.Helper()
 	var out bytes.Buffer
-	code := RunIn(dir, args, &out)
+	code := RunIn(dir, args, &out, &out)
 	return code, out.String()
 }
 
 func runGidProbes(t *testing.T, dir string, p probes, args ...string) (int, string) {
 	t.Helper()
 	var out bytes.Buffer
-	code := runWithProbes(dir, args, &out, p)
+	code := runWithProbes(dir, args, &out, &out, p)
 	return code, out.String()
 }
 

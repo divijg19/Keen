@@ -194,6 +194,7 @@ func printHelp(out io.Writer) {
 	writeln(out, "Usage: gn <directory>")
 	writeln(out)
 	writeln(out, "Initialize a Git repository using gid.account and gid.sshHost.")
+	writeln(out, "The binary prints the path; a sourced shell shim can change directory.")
 	writeln(out)
 	writeln(out, "Examples:")
 	writeln(out, "  gn my-project")

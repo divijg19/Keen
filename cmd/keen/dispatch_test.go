@@ -95,6 +95,20 @@ func TestDispatchGnAppletAndSubcommand(t *testing.T) {
 	}
 }
 
+func TestHelpListsApplets(t *testing.T) {
+	code, out := captureStdout(t, func() int {
+		return run([]string{"-h"})
+	})
+	if code != 0 {
+		t.Errorf("exit = %d, want 0", code)
+	}
+	for _, want := range []string{"Applets", "gid", "gcl", "gn"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("help missing %q:\n%s", want, out)
+		}
+	}
+}
+
 func TestDispatchKeenFallback(t *testing.T) {
 	code, out := captureStdout(t, func() int {
 		return dispatch("keen", []string{"-version"})

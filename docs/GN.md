@@ -80,6 +80,13 @@ The shim changes directory only after a successful run with exactly one
 non-help argument. Paths are relative to the shell's unchanged directory, so
 the `cd` lands in the repository the binary created.
 
+For POSIX shells, keep the function in a sourced file (for example
+`~/.config/sh/gn.sh`) and load it from `~/.profile`:
+
+```sh
+[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/sh/gn.sh" ] && . "${XDG_CONFIG_HOME:-$HOME/.config}/sh/gn.sh"
+```
+
 ## Exit Status
 
 | Code | Meaning |
