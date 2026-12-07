@@ -49,11 +49,32 @@ func TestDispatchGidAppletAndSubcommand(t *testing.T) {
 	}
 }
 
+func TestDispatchGclAppletAndSubcommand(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		argv0 string
+		args  []string
+	}{
+		{"applet link", "/usr/local/bin/gcl", []string{"--help"}},
+		{"subcommand", "keen", []string{"gcl", "--help"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, out := captureStdout(t, func() int {
+				return dispatch(tc.argv0, tc.args)
+			})
+			if code != 0 {
+				t.Errorf("exit = %d, want 0", code)
+			}
+			if !strings.Contains(out, "Usage: gcl") {
+				t.Errorf("output missing gcl help: %q", out)
+			}
+		})
+	}
+}
+
 func TestDispatchUnimplementedApplet(t *testing.T) {
-	for _, argv0 := range []string{"gcl", "gn"} {
-		if code := dispatch(argv0, nil); code != 2 {
-			t.Errorf("dispatch(%q) = %d, want 2", argv0, code)
-		}
+	if code := dispatch("gn", nil); code != 2 {
+		t.Errorf("dispatch(gn) = %d, want 2", code)
 	}
 	if code := dispatch("keen", []string{"gn"}); code != 2 {
 		t.Errorf("dispatch(keen gn) = %d, want 2", code)

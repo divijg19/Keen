@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/divijg19/Keen/internal/gcl"
 	"github.com/divijg19/Keen/internal/gid"
 	"github.com/divijg19/Keen/internal/keen"
 )
@@ -103,16 +104,20 @@ func dispatch(argv0 string, args []string) int {
 	switch appletName(argv0) {
 	case "gid":
 		return gid.Run(args, os.Stdout)
-	case "gcl", "gn":
-		fmt.Fprintf(os.Stderr, "%s: not available in this release\n", appletName(argv0))
+	case "gcl":
+		return gcl.Run(args, os.Stdout, os.Stderr)
+	case "gn":
+		fmt.Fprintln(os.Stderr, "gn: not available in this release")
 		return 2
 	}
 	if len(args) > 0 {
 		switch args[0] {
 		case "gid":
 			return gid.Run(args[1:], os.Stdout)
-		case "gcl", "gn":
-			fmt.Fprintf(os.Stderr, "%s: not available in this release\n", args[0])
+		case "gcl":
+			return gcl.Run(args[1:], os.Stdout, os.Stderr)
+		case "gn":
+			fmt.Fprintln(os.Stderr, "gn: not available in this release")
 			return 2
 		}
 	}

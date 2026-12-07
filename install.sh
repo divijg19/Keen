@@ -42,8 +42,8 @@ Release assets are single verified binaries:
   keen_<version>_<os>_<arch>
 
 The installer verifies the downloaded binary against the release
-checksums.txt file before installing it, then creates the gid applet
-entrypoint.
+checksums.txt file before installing it, then creates the gid and gcl
+applet entrypoints.
 EOF
 }
 
@@ -181,7 +181,7 @@ verify_installed_version() {
 # filesystems that support neither.
 install_applets() {
   local applet target
-  for applet in gid; do
+  for applet in gid gcl; do
     target="${BIN_DIR}/${applet}"
     rm -f "${target}"
     if ln -s keen "${target}" 2>/dev/null; then
@@ -198,7 +198,7 @@ install_applets() {
 # verify_applets proves the entrypoints actually execute as their applets.
 verify_applets() {
   local applet
-  for applet in gid; do
+  for applet in gid gcl; do
     "${BIN_DIR}/${applet}" --help >/dev/null
   done
 }
@@ -259,7 +259,7 @@ main() {
   verify_applets
   echo "Verified: ${asset_name}"
   echo "Installed: ${BIN_DIR}/keen"
-  echo "Applet:    ${BIN_DIR}/gid"
+  echo "Applets:   ${BIN_DIR}/gid, ${BIN_DIR}/gcl"
 
   path_hint || true
 }

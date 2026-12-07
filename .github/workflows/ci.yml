@@ -89,6 +89,7 @@ jobs:
             bash install.sh --bin-dir "${stage}/bin"
           test "$("${stage}/bin/keen" -version)" = "keen ${tag}"
           "${stage}/bin/gid" --help >/dev/null
+          "${stage}/bin/gcl" --help >/dev/null
 
       - name: Check diff hygiene
         run: git diff --check

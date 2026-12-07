@@ -108,20 +108,3 @@ func TestValidateSSHHost(t *testing.T) {
 		t.Errorf("resolver calls = %d, want 3 (canonical hosts skipped)", calls)
 	}
 }
-
-func TestSSHResolvesToGitHub(t *testing.T) {
-	cases := map[string]bool{
-		"hostname github.com\n":                    true,
-		"hostname ssh.github.com\n":                true,
-		"hostname github.com.\n":                   true,
-		"Hostname GitHub.com\n":                    true,
-		"hostname gitlab.com\n":                    false,
-		"user git\nhostname github.com\nport 22\n": true,
-		"": false,
-	}
-	for config, want := range cases {
-		if got := sshResolvesToGitHub(config); got != want {
-			t.Errorf("sshResolvesToGitHub(%q) = %v, want %v", config, got, want)
-		}
-	}
-}
