@@ -94,15 +94,21 @@ func RunIn(base string, args []string, out, errOut io.Writer, d deps) int {
 		writef(errOut, "%s Git repository already exists:\n  %s\n", est.Apply(style.BoldRed, "✗"), resolved)
 		return 1
 	}
-
 	// Read the configured defaults from the target's Git directory (which may
 	// not exist yet) without inheriting the caller's repository-local config.
 	cfg := git.Config{
 		Runner: git.Runner{Dir: base},
 		GitDir: filepath.Join(resolved, ".git"),
 	}
-	account, _, _ := cfg.Get("gid.account")
-	host, _, _ := cfg.Get("gid.sshHost")
+	account, _, accountErr := cfg.Get("gid.account")
+	host, _, hostErr := cfg.Get("gid.sshHost")
+	if accountErr != nil || hostErr != nil {
+		err := accountErr
+		if err == nil {
+			err = hostErr
+		}
+		return fail("Could not read identity configuration: %v", err)
+	}
 	if account == "" || host == "" {
 		return fail("Could not resolve GitHub identity. Set gid.account and gid.sshHost.")
 	}
@@ -115,6 +121,9 @@ func RunIn(base string, args []string, out, errOut io.Writer, d deps) int {
 		return fail("SSH host does not resolve to GitHub: %s", host)
 	}
 
+	if entries, err := os.ReadDir(resolved); err == nil && len(entries) > 0 {
+		writef(errOut, "gn: %s is not empty; initializing in place.\n", resolved)
+	}
 	if err := os.MkdirAll(resolved, 0o755); err != nil {
 		return fail("Could not create directory:\n  %s", resolved)
 	}

@@ -26,24 +26,41 @@ LATEST_API_URL="${KEEN_INSTALL_LATEST_API_URL:-https://api.github.com/repos/${RE
 BIN_DIR="${HOME}/.local/bin"
 VERSION=""
 
+# The applet list is the single source for the picker, linking, verification,
+# and summary. Keep descriptions parallel to it.
+APPLETS=(gid gcl gn)
+APPLET_DESCRIPTIONS=(
+  "Git identity diagnostics"
+  "Account-aware GitHub clone"
+  "Repository initialization"
+)
+SELECTED_APPLETS=()
+ALL_APPLETS=0
+NO_APPLETS=0
+
 usage() {
   cat <<'EOF'
 Install Keen from a GitHub release.
 
 Usage:
   ./install.sh [--version vX.Y.Z] [--bin-dir DIR]
+               [--applet NAME]... [--all-applets | --no-applets]
 
 Options:
   --version TAG              Install a specific release tag. Defaults to the latest release.
   --bin-dir DIR              Install the keen binary into DIR. Defaults to ~/.local/bin.
+  --applet NAME              Link one applet entrypoint (gid, gcl, gn); repeatable.
+  --all-applets              Link every applet entrypoint.
+  --no-applets               Do not link applet entrypoints.
   -h, --help                 Show this help text.
 
 Release assets are single verified binaries:
   keen_<version>_<os>_<arch>
 
 The installer verifies the downloaded binary against the release
-checksums.txt file before installing it, then creates the gid, gcl and gn
-applet entrypoints.
+checksums.txt file before installing it, then creates the selected applet
+entrypoints. With no applet option it prompts when a terminal is available;
+otherwise it links every applet.
 EOF
 }
 
@@ -176,12 +193,83 @@ verify_installed_version() {
   fi
 }
 
+valid_applet() {
+  local candidate="$1" applet
+  for applet in "${APPLETS[@]}"; do
+    [[ $applet == "$candidate" ]] && return 0
+  done
+  return 1
+}
+
+# select_applets resolves the explicit flags or prompts on the controlling
+# terminal. Non-interactive installs keep the historical "all applets" default.
+select_applets() {
+  if (( ALL_APPLETS )); then
+    SELECTED_APPLETS=("${APPLETS[@]}")
+    return 0
+  fi
+  if (( NO_APPLETS )); then
+    SELECTED_APPLETS=()
+    return 0
+  fi
+  if (( ${#SELECTED_APPLETS[@]} > 0 )); then
+    return 0
+  fi
+  if [[ ! -r /dev/tty ]]; then
+    SELECTED_APPLETS=("${APPLETS[@]}")
+    return 0
+  fi
+
+  local answer index
+  printf '\nApplet entrypoints:\n'
+  for index in "${!APPLETS[@]}"; do
+    printf '  %d) %-4s %s\n' "$((index + 1))" "${APPLETS[$index]}" "${APPLET_DESCRIPTIONS[$index]}"
+  done
+  printf 'Select [1 2 3] (all): '
+  read -r answer < /dev/tty || answer=""
+  apply_applet_selection "$answer"
+}
+
+# apply_applet_selection parses the prompt answer (numbers or names, space or
+# comma separated). Empty means all; "all" and "none" are accepted literally.
+# Kept separate from the prompt so the grammar is testable without a terminal.
+apply_applet_selection() {
+  local answer="$1" token saw_token=0
+  answer="${answer//,/ }"
+  SELECTED_APPLETS=()
+  for token in $answer; do
+    case "$token" in
+      all)
+        SELECTED_APPLETS=("${APPLETS[@]}")
+        return 0
+        ;;
+      none)
+        return 0
+        ;;
+      1|gid) token=gid ;;
+      2|gcl) token=gcl ;;
+      3|gn) token=gn ;;
+      *)
+        echo "unknown applet selection: $token" >&2
+        return 1
+        ;;
+    esac
+    saw_token=1
+    if [[ " ${SELECTED_APPLETS[*]:-} " != *" $token "* ]]; then
+      SELECTED_APPLETS+=("$token")
+    fi
+  done
+  if (( saw_token == 0 )); then
+    SELECTED_APPLETS=("${APPLETS[@]}")
+  fi
+}
+
 # install_applets creates the direct invocation names for multicall applets.
 # A symlink is preferred (one binary), then a hardlink, then a copy for
 # filesystems that support neither.
 install_applets() {
   local applet target backup
-  for applet in gid gcl gn; do
+  for applet in "$@"; do
     target="${BIN_DIR}/${applet}"
     if [[ -L $target ]]; then
       if [[ $(readlink -- "$target") == keen ]]; then
@@ -217,7 +305,7 @@ install_applets() {
 # verify_applets proves the entrypoints actually execute as their applets.
 verify_applets() {
   local applet
-  for applet in gid gcl gn; do
+  for applet in "$@"; do
     "${BIN_DIR}/${applet}" --help >/dev/null
   done
 }
@@ -244,6 +332,37 @@ main() {
         BIN_DIR="$2"
         shift 2
         ;;
+      --applet)
+        require_value "$1" "${2:-}"
+        if ! valid_applet "$2"; then
+          echo "unknown applet: $2 (expected: ${APPLETS[*]})" >&2
+          exit 1
+        fi
+        if (( ALL_APPLETS || NO_APPLETS )); then
+          echo "--applet cannot be combined with --all-applets or --no-applets" >&2
+          exit 1
+        fi
+        if [[ " ${SELECTED_APPLETS[*]:-} " != *" $2 "* ]]; then
+          SELECTED_APPLETS+=("$2")
+        fi
+        shift 2
+        ;;
+      --all-applets)
+        if (( NO_APPLETS )) || (( ${#SELECTED_APPLETS[@]} > 0 )); then
+          echo "--all-applets cannot be combined with --no-applets or --applet" >&2
+          exit 1
+        fi
+        ALL_APPLETS=1
+        shift
+        ;;
+      --no-applets)
+        if (( ALL_APPLETS )) || (( ${#SELECTED_APPLETS[@]} > 0 )); then
+          echo "--no-applets cannot be combined with --all-applets or --applet" >&2
+          exit 1
+        fi
+        NO_APPLETS=1
+        shift
+        ;;
       -h|--help)
         usage
         exit 0
@@ -255,6 +374,8 @@ main() {
         ;;
     esac
   done
+
+  select_applets || exit 1
 
   local os_name arch version asset_name asset_url checksums_url tmp_dir binary_path checksums_path
   os_name="$(detect_os)"
@@ -274,11 +395,21 @@ main() {
   verify_checksum "${binary_path}" "${asset_name}" "${checksums_path}"
   install_binary "${binary_path}"
   verify_installed_version "${version}"
-  install_applets
-  verify_applets
+  if (( ${#SELECTED_APPLETS[@]} > 0 )); then
+    install_applets "${SELECTED_APPLETS[@]}"
+    verify_applets "${SELECTED_APPLETS[@]}"
+  fi
   echo "Verified: ${asset_name}"
   echo "Installed: ${BIN_DIR}/keen"
-  echo "Applets:   ${BIN_DIR}/gid, ${BIN_DIR}/gcl, ${BIN_DIR}/gn"
+  if (( ${#SELECTED_APPLETS[@]} > 0 )); then
+    local applet applet_paths=""
+    for applet in "${SELECTED_APPLETS[@]}"; do
+      applet_paths+="${BIN_DIR}/${applet} "
+    done
+    echo "Applets:   ${applet_paths% }"
+  else
+    echo "Applets:   none"
+  fi
 
   path_hint || true
 }

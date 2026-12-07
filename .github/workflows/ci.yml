@@ -95,6 +95,28 @@ jobs:
           backup="$(find "${stage}/bin" -maxdepth 1 -name 'gid.bak.*' | head -n1)"
           test -n "${backup}" && grep -q sentinel "${backup}"
 
+          # Explicit applet selection: one, none, and an invalid name.
+          KEEN_INSTALL_BASE_URL="file://${stage}" KEEN_INSTALL_LATEST_TAG="${tag}" \
+            bash install.sh --bin-dir "${stage}/bin-gid" --applet gid >/dev/null
+          test -e "${stage}/bin-gid/gid"
+          test ! -e "${stage}/bin-gid/gcl"
+          KEEN_INSTALL_BASE_URL="file://${stage}" KEEN_INSTALL_LATEST_TAG="${tag}" \
+            bash install.sh --bin-dir "${stage}/bin-none" --no-applets >/dev/null
+          test ! -e "${stage}/bin-none/gid"
+          if KEEN_INSTALL_BASE_URL="file://${stage}" KEEN_INSTALL_LATEST_TAG="${tag}" \
+            bash install.sh --bin-dir "${stage}/bin-bad" --applet bogus >/dev/null 2>&1; then
+            exit 1
+          fi
+
+          # Picker grammar, exercised without a terminal.
+          bash -c 'source install.sh; apply_applet_selection "1 3"; [[ ${SELECTED_APPLETS[*]} == "gid gn" ]]'
+          bash -c 'source install.sh; apply_applet_selection "gcl,gcl"; [[ ${SELECTED_APPLETS[*]} == "gcl" ]]'
+          bash -c 'source install.sh; apply_applet_selection ""; [[ ${SELECTED_APPLETS[*]} == "gid gcl gn" ]]'
+          bash -c 'source install.sh; apply_applet_selection "none"; [[ ${#SELECTED_APPLETS[@]} -eq 0 ]]'
+          if bash -c 'source install.sh; apply_applet_selection "bogus"' >/dev/null 2>&1; then
+            exit 1
+          fi
+
       - name: Check diff hygiene
         run: git diff --check
 

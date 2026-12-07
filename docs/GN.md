@@ -43,6 +43,7 @@ preserved.
 
 - The repository basename must match `[A-Za-z0-9_.-]+`.
 - An existing `<directory>/.git` is an error; nothing is overwritten.
+- An existing non-empty directory without `.git` is initialized in place, with a note on stderr; its contents are preserved.
 - The directory is created only after identity and transport validation.
 
 ## Shims and Changing Directory

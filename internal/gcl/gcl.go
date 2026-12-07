@@ -71,7 +71,14 @@ func RunIn(dir string, args []string, out, errOut io.Writer, d deps) int {
 		if !opts.HTTPS {
 			if host == "" {
 				cfg := git.Config{Runner: git.Runner{Dir: dir}}
-				host, _, _ = cfg.Get("gid.sshHost")
+				value, ok, err := cfg.Get("gid.sshHost")
+				if err != nil {
+					writef(errOut, "gcl: could not read gid.sshHost: %v\n", err)
+					return 2
+				}
+				if ok {
+					host = value
+				}
 			}
 			if host == "" {
 				writeln(errOut, "gcl: no SSH host configured.")
@@ -192,8 +199,12 @@ func normalizeLink(arg string) (string, bool) {
 	if strings.HasPrefix(arg, "-") {
 		return "", false
 	}
-	if strings.HasPrefix(strings.ToLower(arg), "github.com/") {
+	lower := strings.ToLower(arg)
+	if strings.HasPrefix(lower, "github.com/") {
 		return "https://" + arg, true
+	}
+	if strings.HasPrefix(lower, "www.github.com/") {
+		return "https://github.com/" + arg[len("www.github.com/"):], true
 	}
 	if strings.Contains(arg, "://") || scpLikePattern.MatchString(arg) {
 		return arg, true

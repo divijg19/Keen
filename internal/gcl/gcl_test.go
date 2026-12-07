@@ -74,6 +74,7 @@ func TestNormalizeLink(t *testing.T) {
 		{"git@github.com:owner/repo.git", "git@github.com:owner/repo.git", true},
 		{"github.com:owner/repo.git", "github.com:owner/repo.git", true},
 		{"github.com/owner/repo.git", "https://github.com/owner/repo.git", true},
+		{"www.github.com/owner/repo", "https://github.com/owner/repo", true},
 		// The scp-like heuristic also matches a Windows drive path; git
 		// itself decides whether it is a URL or a local path.
 		{`C:\repo`, `C:\repo`, true},
@@ -187,6 +188,16 @@ func TestRunIn(t *testing.T) {
 			name: "no host configured", args: []string{"owner", "repo"},
 			mutate:   func(t *testing.T, dir string) { mustGit(t, dir, "config", "--unset", "gid.sshHost") },
 			wantCode: 2, wantErr: "no SSH host configured.",
+		},
+		{
+			name: "identity config unreadable", args: []string{"owner", "repo"},
+			mutate: func(t *testing.T, dir string) {
+				mustGit(t, dir, "config", "--unset", "gid.sshHost")
+				if err := os.WriteFile(os.Getenv("GIT_CONFIG_GLOBAL"), []byte("[gid\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantCode: 2, wantErr: "could not read gid.sshHost",
 		},
 		{
 			name: "invalid host", args: []string{"owner", "repo"},

@@ -61,6 +61,11 @@ func parseArgs(args []string) (keen.Options, error) {
 	if err := fs.Parse(args); err != nil {
 		return opts, err
 	}
+	if fs.NArg() > 0 {
+		err := fmt.Errorf("unexpected argument: %s", fs.Arg(0))
+		fmt.Fprintf(os.Stderr, "keen: %v\n", err)
+		return opts, err
+	}
 
 	opts.PrintVersion = printVersion
 

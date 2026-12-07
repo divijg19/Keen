@@ -33,8 +33,9 @@ keen gn DIRECTORY           # Initialize a repository with the configured identi
 ```
 
 The installer creates `gid`, `gcl`, and `gn` entrypoints linked to the
-multicall `keen` binary; the `keen <applet>` forms are always available, and
-every applet accepts `-version`/`--version`. `gid` is read-only and never
+multicall `keen` binary; it can also link a subset (`--applet`, `--all-applets`,
+`--no-applets`) or prompt for a selection. The `keen <applet>` forms are always
+available, and every applet accepts `-version`/`--version`. `gid` is read-only and never
 prints credentials. See the [gid guide](docs/GID.md), [gcl guide](docs/GCL.md),
 and [gn guide](docs/GN.md).
 

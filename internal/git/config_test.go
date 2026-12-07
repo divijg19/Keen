@@ -191,6 +191,75 @@ func TestRepoFacts(t *testing.T) {
 	}
 }
 
+func TestConfigScalarVariants(t *testing.T) {
+	dir, cfg := testRepo(t)
+
+	mustGit(t, dir, "config", "test.flag", "maybe")
+	if got := cfg.GetBoolString("test.flag", false); got != "invalid" {
+		t.Errorf("GetBoolString(invalid) = %q", got)
+	}
+	if got := cfg.GetBoolString("test.absent", true); got != "true" {
+		t.Errorf("GetBoolString(default) = %q", got)
+	}
+	if got, err := cfg.GetDefault("test.absent", "fallback"); err != nil || got != "fallback" {
+		t.Errorf("GetDefault = %q, %v", got, err)
+	}
+	if _, ok, err := cfg.GetPath("test.absent"); err != nil || ok {
+		t.Errorf("GetPath(missing) ok = %v, err = %v", ok, err)
+	}
+
+	mustGit(t, dir, "remote", "add", "origin", "git@github.com:owner/repo.git")
+	pushURLs, err := cfg.RemoteURLs("origin", true)
+	if err != nil || len(pushURLs) != 1 || pushURLs[0] != "git@github.com:owner/repo.git" {
+		t.Errorf("RemoteURLs(push) = %v, %v", pushURLs, err)
+	}
+
+	outside := Config{Runner: Runner{Dir: t.TempDir()}}
+	if inside, err := outside.InsideWorkTree(); err != nil || inside {
+		t.Errorf("InsideWorkTree(outside) = %v, %v", inside, err)
+	}
+}
+
+func TestConfigEntriesFor(t *testing.T) {
+	dir, cfg := testRepo(t)
+	mustGit(t, dir, "config", "--add", "test.multi", "one")
+	mustGit(t, dir, "config", "--add", "test.multi", "two")
+	mustGit(t, dir, "config", "test.single", "x")
+	mustGit(t, dir, "config", "test.wrapped", "first\nsecond")
+
+	entries, err := cfg.EntriesFor([]string{"test.multi", "test.single", "test.wrapped", "test.absent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var multi []string
+	single := false
+	wrapped := ""
+	for _, entry := range entries {
+		switch entry.Key {
+		case "test.multi":
+			multi = append(multi, entry.Value)
+		case "test.single":
+			single = entry.Value == "x" && entry.Scope == "local"
+		case "test.wrapped":
+			wrapped = entry.Value
+		}
+	}
+	if wrapped != "first\nsecond" {
+		t.Errorf("multi-line value = %q, want %q", wrapped, "first\nsecond")
+	}
+	if len(multi) != 2 || multi[0] != "one" || multi[1] != "two" {
+		t.Errorf("multi values = %v, want [one two]", multi)
+	}
+	if !single {
+		t.Errorf("single entry = %+v", entries)
+	}
+
+	none, err := cfg.EntriesFor([]string{"absent.one"})
+	if err != nil || len(none) != 0 {
+		t.Errorf("EntriesFor(absent) = %v, %v", none, err)
+	}
+}
+
 func TestConfigGitDirTargetsThatRepository(t *testing.T) {
 	caller, _ := testRepo(t)
 	target, _ := testRepo(t)
