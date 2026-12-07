@@ -29,8 +29,13 @@ const (
 	keyEsc
 	keyUp
 	keyDown
+	keyPageUp
+	keyPageDown
+	keyHome
+	keyEnd
 	keyEnter
 	keyFilter
+	keyClearFilter
 	keyBackspace
 )
 
@@ -76,6 +81,24 @@ func interpretSequence(seq string) keyAction {
 	switch seq {
 	case "/":
 		return keyFilter
+	case "j":
+		return keyDown
+	case "k":
+		return keyUp
+	case "g":
+		return keyHome
+	case "G":
+		return keyEnd
+	case "\x1b[5~":
+		return keyPageUp
+	case "\x1b[6~":
+		return keyPageDown
+	case "\x1b[H", "\x1b[1~", "\x1bOH":
+		return keyHome
+	case "\x1b[F", "\x1b[4~", "\x1bOF":
+		return keyEnd
+	case "\x15": // Ctrl+U
+		return keyClearFilter
 	case "\x1b[D":
 		return keyLeft
 	case "H", "\x1b[1;2D", "\x1b[1;5D":
@@ -201,9 +224,12 @@ func (b *browserState) applyFilter() {
 		b.repos = b.allRepos
 	} else {
 		q := strings.ToLower(b.filterQuery)
+		match := func(value string) bool {
+			return strings.Contains(strings.ToLower(value), q)
+		}
 		var matched []Repository
 		for _, r := range b.allRepos {
-			if strings.Contains(strings.ToLower(r.Name), q) || strings.Contains(strings.ToLower(r.Branch), q) {
+			if match(r.Name) || match(r.Branch) || match(r.Path) || match(r.Upstream) {
 				matched = append(matched, r)
 			}
 		}
@@ -296,6 +322,50 @@ func (b *browserState) ensureVisible() {
 		return
 	}
 	b.listOffset = windowOffset(b.selected, b.listOffset, len(b.repos), b.listBodyRows())
+}
+
+// movePage moves the active surface by one visible page.
+func (b *browserState) movePage(direction int) {
+	switch b.page {
+	case BrowseList:
+		b.moveSelection(direction * max(1, b.listBodyRows()))
+	case BrowseCommitHistory:
+		b.moveCommitSelection(direction * max(1, b.historyBodyRows()))
+	case BrowseDetail, BrowseCommitDetail, BrowseChangedFiles:
+		b.scrollDetail(direction * max(1, b.availableRows()))
+	}
+}
+
+// moveToEdge jumps to the first or last position of the active surface.
+func (b *browserState) moveToEdge(first bool) {
+	switch b.page {
+	case BrowseList:
+		if len(b.repos) == 0 {
+			return
+		}
+		if first {
+			b.selected = 0
+		} else {
+			b.selected = len(b.repos) - 1
+		}
+		b.ensureVisible()
+	case BrowseCommitHistory:
+		if len(b.history) == 0 {
+			return
+		}
+		if first {
+			b.selectedCommit = 0
+		} else {
+			b.selectedCommit = len(b.history) - 1
+		}
+		b.ensureCommitVisible()
+	case BrowseDetail, BrowseCommitDetail, BrowseChangedFiles:
+		if first {
+			b.detailOffset = 0
+		} else {
+			b.detailOffset = 1 << 30 // clamped by boundedDetailContent
+		}
+	}
 }
 
 func (b *browserState) availableRows() int {
@@ -605,12 +675,16 @@ func (b *browserState) render() {
 	var out strings.Builder
 	selLine := b.selectedRowLine()
 	for i, line := range lines {
-		if i == browseHeaderLine || i == footerLine {
-			// The view indicator and the keymap footer are navigation
-			// identity, not content: they remain visible and stable at
-			// every horizontal offset. Only body lines scroll.
+		switch i {
+		case browseHeaderLine:
+			// The view indicator is navigation identity, not content: it
+			// remains visible and stable at every horizontal offset.
 			out.WriteString(line)
-		} else {
+		case footerLine:
+			// The keymap footer is chrome too; fit it so a narrow terminal
+			// cannot wrap it and break the page geometry.
+			out.WriteString(fitFooter(line, b.viewport))
+		default:
 			sliced := sliceViewport(line, b.offset, b.viewport)
 			if i == selLine && terminal.IsStdoutTerminal() {
 				// Reverse-video + bold is the selected-row highlight: it
@@ -693,7 +767,11 @@ func (b *browserState) renderListContent() string {
 	sb.WriteString(b.renderHeader())
 
 	if b.filterQuery != "" {
-		sb.WriteString(reportIndent + "filter: " + b.filterQuery + "\n\n")
+		noun := "matches"
+		if len(b.repos) == 1 {
+			noun = "match"
+		}
+		fmt.Fprintf(&sb, "%sfilter: %s  (%d %s)\n\n", reportIndent, b.filterQuery, len(b.repos), noun)
 	}
 
 	if len(b.repos) == 0 {
@@ -875,6 +953,10 @@ func (b *browserState) run(read func() (keyAction, string, bool)) {
 			case keyBackspace:
 				b.backspaceFilter()
 				b.render()
+			case keyClearFilter:
+				b.filterQuery = ""
+				b.applyFilter()
+				b.render()
 			}
 			continue
 		}
@@ -903,6 +985,18 @@ func (b *browserState) run(read func() (keyAction, string, bool)) {
 				b.scrollDetail(1)
 				b.render()
 			}
+		case keyPageUp:
+			b.movePage(-1)
+			b.render()
+		case keyPageDown:
+			b.movePage(1)
+			b.render()
+		case keyHome:
+			b.moveToEdge(true)
+			b.render()
+		case keyEnd:
+			b.moveToEdge(false)
+			b.render()
 		case keyEnter:
 			switch b.page {
 			case BrowseList:
@@ -1076,6 +1170,21 @@ func renderBannerAndHeader(page BrowsePage, repoName string, width int) string {
 	return sb.String()
 }
 
+// fitFooter bounds the keymap footer to the terminal width so it never wraps.
+// A trailing newline is preserved even when the text is truncated, since it
+// occupies no display cell.
+func fitFooter(line string, width int) string {
+	if width <= 0 {
+		return line
+	}
+	newline := strings.HasSuffix(line, "\n")
+	fitted := text.TruncateCells(strings.TrimRight(line, "\n"), width)
+	if newline {
+		fitted += "\n"
+	}
+	return fitted
+}
+
 // renderFooter is the single source for the contextual keymap footer. Each
 // page advertises exactly the actions its event handling supports, using the
 // target-surface name for Enter ("Enter detail/commit/files/history") so the
@@ -1143,7 +1252,7 @@ func renderBrowse(repos []Repository, totalDiscovered int, page BrowsePage, widt
 		sb.WriteString(renderOverview(repos, totalDiscovered, width))
 	}
 
-	sb.WriteString(renderFooter(page))
+	sb.WriteString(fitFooter(renderFooter(page), width))
 	return sb.String()
 }
 

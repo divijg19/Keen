@@ -221,13 +221,18 @@ select_applets() {
   fi
 
   local answer index
-  printf '\nApplet entrypoints:\n'
-  for index in "${!APPLETS[@]}"; do
-    printf '  %d) %-4s %s\n' "$((index + 1))" "${APPLETS[$index]}" "${APPLET_DESCRIPTIONS[$index]}"
+  while true; do
+    printf '\nApplet entrypoints:\n'
+    for index in "${!APPLETS[@]}"; do
+      printf '  %d) %-4s %s\n' "$((index + 1))" "${APPLETS[$index]}" "${APPLET_DESCRIPTIONS[$index]}"
+    done
+    printf 'Select [1 2 3] (all): '
+    read -r answer < /dev/tty || answer=""
+    if apply_applet_selection "$answer"; then
+      return 0
+    fi
+    printf 'Enter numbers or names (1-3, gid, gcl, gn), all, or none.\n' >&2
   done
-  printf 'Select [1 2 3] (all): '
-  read -r answer < /dev/tty || answer=""
-  apply_applet_selection "$answer"
 }
 
 # apply_applet_selection parses the prompt answer (numbers or names, space or
