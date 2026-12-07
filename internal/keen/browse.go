@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/divijg19/Keen/internal/terminal"
+	"github.com/divijg19/Keen/internal/text"
 )
 
 // keyAction is the normalized result of reading one user input event in the
@@ -190,8 +191,8 @@ func newBrowserState(repos []Repository, total int) *browserState {
 		page:           BrowseList,
 		selected:       selected,
 		selectedCommit: -1,
-		viewport:       terminalWidth(),
-		viewportHeight: terminalHeight(),
+		viewport:       terminal.Width(),
+		viewportHeight: terminal.Height(),
 	}
 }
 
@@ -525,7 +526,7 @@ func (b *browserState) contentWidth() int {
 	}
 	max := 0
 	for _, line := range strings.Split(full, "\n") {
-		if w := stringCellWidth(line); w > max {
+		if w := text.StringCellWidth(line); w > max {
 			max = w
 		}
 	}
@@ -548,8 +549,8 @@ func (b *browserState) scroll(delta int) {
 
 func (b *browserState) render() {
 	// Refresh viewport dimensions each render to avoid stale startup width.
-	b.viewport = terminalWidth()
-	b.viewportHeight = terminalHeight()
+	b.viewport = terminal.Width()
+	b.viewportHeight = terminal.Height()
 	b.ensureVisible()
 	if b.page == BrowseCommitHistory {
 		b.ensureCommitVisible()
@@ -719,9 +720,9 @@ func (b *browserState) renderListContent() string {
 	nameW, branchW, _ := overviewWidths(b.viewport)
 	for i := start; i < end; i++ {
 		r := b.repos[i]
-		row := reportIndent + "  [" + padStartCells(repoStatus(r), 5) + "] " +
-			padStartCells(r.Name, nameW) + " " +
-			padStartCells(branchLabel(r), branchW) + " " +
+		row := reportIndent + "  [" + text.PadStartCells(repoStatus(r), 5) + "] " +
+			text.PadStartCells(r.Name, nameW) + " " +
+			text.PadStartCells(branchLabel(r), branchW) + " " +
 			aheadBehindLabel(r)
 		sb.WriteString(row + "\n")
 	}
@@ -964,7 +965,7 @@ func (b *browserState) run(read func() (keyAction, string, bool)) {
 // (screen clearing, row highlighting) are gated on stdout being a terminal, so
 // redirected output never carries ANSI escapes even when stdin is a terminal.
 func Browse(repos []Repository, totalDiscovered int) {
-	width := terminalWidth()
+	width := terminal.Width()
 	if !terminal.IsStdinTerminal() {
 		fmt.Print(renderBrowse(repos, totalDiscovered, BrowseList, width))
 		return
@@ -992,7 +993,7 @@ func Browse(repos []Repository, totalDiscovered int) {
 
 	state := newBrowserState(repos, totalDiscovered)
 	state.viewport = width
-	state.viewportHeight = terminalHeight()
+	state.viewportHeight = terminal.Height()
 	state.render()
 	state.run(readKey)
 }
@@ -1013,7 +1014,7 @@ func sliceViewport(s string, offset, width int) string {
 	var sb strings.Builder
 	cur := 0 // cells consumed so far
 	for _, r := range s {
-		rw := runeCellWidth(r)
+		rw := text.RuneCellWidth(r)
 		if rw <= 0 {
 			if cur >= offset && cur < offset+width {
 				sb.WriteRune(r)
@@ -1056,15 +1057,15 @@ func renderBannerAndHeader(page BrowsePage, repoName string, width int) string {
 	}
 	indicator := fmt.Sprintf("%d / %d", int(page)+1, browsePageCount)
 	if width > 0 {
-		budget := width - stringCellWidth(indicator) - 1
+		budget := width - text.StringCellWidth(indicator) - 1
 		if budget < 1 {
 			budget = 1
 		}
-		if stringCellWidth(title) > budget {
-			title = truncateCells(title, budget)
+		if text.StringCellWidth(title) > budget {
+			title = text.TruncateCells(title, budget)
 		}
 	}
-	pad := width - stringCellWidth(title) - stringCellWidth(indicator)
+	pad := width - text.StringCellWidth(title) - text.StringCellWidth(indicator)
 	if pad < 0 {
 		pad = 0
 	}
@@ -1186,9 +1187,9 @@ func renderOverview(repos []Repository, totalDiscovered int, width int) string {
 // wider than the terminal.
 func renderOverviewRow(r Repository, nameW, branchW, upstreamW int) string {
 	return reportIndent +
-		padStartCells(r.Name, nameW) + " " +
-		padStartCells(branchLabel(r), branchW) + " " +
-		padStartCells(upstreamLabel(r), upstreamW) + " " +
+		text.PadStartCells(r.Name, nameW) + " " +
+		text.PadStartCells(branchLabel(r), branchW) + " " +
+		text.PadStartCells(upstreamLabel(r), upstreamW) + " " +
 		aheadBehindLabel(r)
 }
 

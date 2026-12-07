@@ -1,11 +1,11 @@
-package keen
+package text
 
 import "strings"
 
-// runeCellWidth returns the terminal display cell width of r (0 for zero-width/combining,
+// RuneCellWidth returns the terminal display cell width of r (0 for zero-width/combining,
 // 1 for normal ASCII/Latin, 2 for CJK and wide emoji/symbols). It provides dependency-free
 // terminal-cell-aware layout without pulling in external packages.
-func runeCellWidth(r rune) int {
+func RuneCellWidth(r rune) int {
 	if r == 0 {
 		return 0
 	}
@@ -38,20 +38,20 @@ func runeCellWidth(r rune) int {
 	return 1
 }
 
-// stringCellWidth returns the total terminal display cell width of s.
-func stringCellWidth(s string) int {
+// StringCellWidth returns the total terminal display cell width of s.
+func StringCellWidth(s string) int {
 	w := 0
 	for _, r := range s {
-		w += runeCellWidth(r)
+		w += RuneCellWidth(r)
 	}
 	return w
 }
 
-// truncateCells shortens s to at most maxCells terminal display cells, appending
+// TruncateCells shortens s to at most maxCells terminal display cells, appending
 // an ellipsis when the content is longer. It is cell-width and rune-aware so
 // CJK/emoji and multi-byte characters are never split or misaligned.
-func truncateCells(s string, maxCells int) string {
-	if stringCellWidth(s) <= maxCells {
+func TruncateCells(s string, maxCells int) string {
+	if StringCellWidth(s) <= maxCells {
 		return s
 	}
 	if maxCells <= 1 {
@@ -64,7 +64,7 @@ func truncateCells(s string, maxCells int) string {
 	cur := 0
 	target := maxCells - 1 // reserve 1 cell for '…'
 	for _, r := range s {
-		rw := runeCellWidth(r)
+		rw := RuneCellWidth(r)
 		if cur+rw > target {
 			break
 		}
@@ -75,12 +75,12 @@ func truncateCells(s string, maxCells int) string {
 	return sb.String()
 }
 
-// padCells pads s with spaces to exactly width terminal display cells, aligning
+// PadCells pads s with spaces to exactly width terminal display cells, aligning
 // left or right depending on right flag.
-func padCells(s string, width int, right bool) string {
-	cw := stringCellWidth(s)
+func PadCells(s string, width int, right bool) string {
+	cw := StringCellWidth(s)
 	if cw >= width {
-		return truncateCells(s, width)
+		return TruncateCells(s, width)
 	}
 	pad := strings.Repeat(" ", width-cw)
 	if right {
@@ -89,13 +89,13 @@ func padCells(s string, width int, right bool) string {
 	return s + pad
 }
 
-// utf8SequenceLen returns the total byte length of the UTF-8 sequence led by
+// UTF8SequenceLen returns the total byte length of the UTF-8 sequence led by
 // first, or 1 when first is ASCII, a stray continuation byte, or otherwise
 // invalid as a sequence leader. It lives in shared code (not the unix reader)
 // so the classification stays unit-testable on every platform. Classifying
 // the leader — rather than reading until a "complete rune" — guarantees a
 // stray byte can never swallow the following keystroke into an invalid lump.
-func utf8SequenceLen(first byte) int {
+func UTF8SequenceLen(first byte) int {
 	switch {
 	case first < 0x80:
 		return 1
@@ -110,13 +110,13 @@ func utf8SequenceLen(first byte) int {
 	}
 }
 
-// padStartCells pads s with trailing spaces to at least width terminal
+// PadStartCells pads s with trailing spaces to at least width terminal
 // display cells without truncating over-wide content. It preserves the
 // existing overflow behavior of the canonical and interactive row renderers
 // (long values spill rather than truncate) while aligning CJK and other
 // wide content correctly, which rune-counted %-s verbs cannot do.
-func padStartCells(s string, width int) string {
-	if d := width - stringCellWidth(s); d > 0 {
+func PadStartCells(s string, width int) string {
+	if d := width - StringCellWidth(s); d > 0 {
 		return s + strings.Repeat(" ", d)
 	}
 	return s

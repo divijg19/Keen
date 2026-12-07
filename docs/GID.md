@@ -70,7 +70,9 @@ select SSH keys and GitHub CLI credentials.
 - `Configuration origins` — each setting grouped by scope and file, plus the
   names (never values) of identity or transport environment overrides.
 
-Color is used only when stdout is a terminal and `NO_COLOR` is unset.
+Color is used only when stdout is a terminal and `NO_COLOR` is unset. On a
+terminal, long values wrap at the terminal width with continuation lines
+aligned under their value column; piped output is never wrapped.
 
 ## Exit Status
 

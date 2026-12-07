@@ -29,8 +29,9 @@ keen gid            # Git identity, signing, remotes, and configuration origins
 keen gid remotes    # Validate GitHub remote transports
 ```
 
-`gid` is also directly invocable once the multicall link is installed. It is
-read-only and never prints credentials. See the [gid guide](docs/GID.md).
+The installer creates a `gid` entrypoint linked to the multicall `keen`
+binary; `keen gid` is always available. `gid` is read-only and never prints
+credentials. See the [gid guide](docs/GID.md).
 
 ## Modes
 

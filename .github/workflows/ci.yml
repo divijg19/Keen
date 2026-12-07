@@ -74,6 +74,22 @@ jobs:
       - name: Smoke-test installer help
         run: bash install.sh --help >/dev/null
 
+      - name: Smoke-test installer applet links
+        run: |
+          set -euo pipefail
+          tag=v0.0.0-test
+          stage="$(mktemp -d)"
+          bin="keen_${tag}_linux_amd64"
+          go build -trimpath -ldflags "-X main.version=${tag}" -o "${stage}/${bin}" ./cmd/keen
+          mkdir -p "${stage}/${tag}"
+          cp "${stage}/${bin}" "${stage}/${tag}/${bin}"
+          (cd "${stage}/${tag}" && sha256sum "${bin}" > checksums.txt)
+          KEEN_INSTALL_BASE_URL="file://${stage}" \
+          KEEN_INSTALL_LATEST_TAG="${tag}" \
+            bash install.sh --bin-dir "${stage}/bin"
+          test "$("${stage}/bin/keen" -version)" = "keen ${tag}"
+          "${stage}/bin/gid" --help >/dev/null
+
       - name: Check diff hygiene
         run: git diff --check
 

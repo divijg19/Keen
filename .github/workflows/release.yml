@@ -104,6 +104,7 @@ jobs:
           BIN="$PWD/dist/keen_${TAG}_linux_amd64"
           test "$("$BIN" -version)" = "keen ${TAG}"
           "$BIN" --help >/dev/null
+          "$BIN" gid --help >/dev/null
           rm -rf /tmp/keen-smoke && mkdir -p /tmp/keen-smoke/demo
           (
             cd /tmp/keen-smoke/demo
@@ -112,6 +113,7 @@ jobs:
           )
           (cd /tmp/keen-smoke && "$BIN" | grep -q "demo")
           (cd /tmp/keen-smoke && "$BIN" --clean | grep -q "demo")
+          (cd /tmp/keen-smoke/demo && "$BIN" gid remotes >/dev/null)
 
       - name: Upload binary
         uses: actions/upload-artifact@v4

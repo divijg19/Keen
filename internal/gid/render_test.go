@@ -16,6 +16,27 @@ func TestValueAlignsContinuationLines(t *testing.T) {
 	}
 }
 
+func TestValueWrapsToTerminalWidth(t *testing.T) {
+	var buf bytes.Buffer
+	r := newRenderer(&buf)
+	r.width = 20
+	r.value(10, "abcdefghijklmnop")
+	want := "abcdefghij\n          klmnop\n"
+	if got := buf.String(); got != want {
+		t.Errorf("wrapped value = %q, want %q", got, want)
+	}
+}
+
+func TestValueDoesNotWrapWithoutWidth(t *testing.T) {
+	var buf bytes.Buffer
+	r := newRenderer(&buf)
+	r.value(10, "abcdefghijklmnop")
+	want := "abcdefghijklmnop\n"
+	if got := buf.String(); got != want {
+		t.Errorf("unwrapped value = %q, want %q", got, want)
+	}
+}
+
 func TestFieldsAlignsLabelsAndContinuations(t *testing.T) {
 	var buf bytes.Buffer
 	r := newRenderer(&buf)

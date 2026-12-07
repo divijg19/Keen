@@ -47,7 +47,7 @@ func runWithProbes(dir string, args []string, out io.Writer, p probes) int {
 	// `ssh` needs only account/transport configuration, which Git resolves
 	// outside a repository too. Every other mode inspects a repository.
 	if !inside && mode != "ssh" {
-		return r.result("FAIL", "Git", "Not inside a Git working tree")
+		return r.result("FAIL", "Git", "Not inside a Git working tree (gid ssh works anywhere)")
 	}
 	root, branch := "", ""
 	if inside {
@@ -312,6 +312,9 @@ func printHelp(r *renderer) {
 	const helpCommand = "gid help, -h, --help"
 	r.heading("GID")
 	r.println("  Git and GitHub identity diagnostics.")
+	r.println()
+	r.println("  check and ssh contact SSH and the GitHub CLI.")
+	r.println("  ssh works outside a Git repository; other modes need a work tree.")
 	r.println()
 	r.fields(2, len([]rune(helpCommand)),
 		"gid", "Inspect identity and configuration",

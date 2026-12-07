@@ -27,42 +27,47 @@ func parseSSHLogin(output string, exitCode int) string {
 // accountResult renders the shared authentication verdict. An empty actual
 // login is unconfirmed; a case-insensitive mismatch is a failure with
 // Expected/Actual fields; a match passes.
-func (s *session) accountResult(service, expected, actual string, details ...string) int {
+func (s *session) accountResult(r *renderer, service, expected, actual string, details ...string) int {
 	if actual == "" {
-		return s.r.result("FAIL", service, "Authentication could not be confirmed", details...)
+		return r.result("FAIL", service, "Authentication could not be confirmed", details...)
 	}
 	if !strings.EqualFold(actual, expected) {
-		code := s.r.result("FAIL", service, "Authentication does not match repository identity")
-		s.r.fields(20, 8, "Expected", expected, "Actual", actual)
+		code := r.result("FAIL", service, "Authentication does not match repository identity")
+		r.fields(20, 8, "Expected", expected, "Actual", actual)
 		return code
 	}
-	return s.r.result("PASS", service, "Authenticated as "+actual)
+	return r.result("PASS", service, "Authenticated as "+actual)
 }
 
 // sshCheck verifies SSH authentication against the configured GitHub alias.
 func (s *session) sshCheck() int {
+	return s.sshCheckTo(s.r)
+}
+
+func (s *session) sshCheckTo(r *renderer) int {
 	if s.account == "" || !hostValid(s.sshHost) {
-		return s.r.result("FAIL", "SSH", "Verification requires gid.account and a valid gid.sshHost")
+		return r.result("FAIL", "SSH", "Verification requires gid.account and a valid gid.sshHost")
 	}
 	if _, err := s.probes.lookPath("ssh"); err != nil {
-		return s.r.result("FAIL", "SSH", "ssh is unavailable")
+		return r.result("FAIL", "SSH", "ssh is unavailable")
 	}
 	if issue := validateSSHHost(s.sshHost, s.probes.sshConfig); issue.code != 0 {
-		return s.r.result("FAIL", "SSH", issue.message)
+		return r.result("FAIL", "SSH", issue.message)
 	}
 	output, exitCode := s.probes.sshAuth(s.sshHost)
 	login := parseSSHLogin(output, exitCode)
-	return s.accountResult("SSH", s.account, login, fmt.Sprintf("SSH exit status: %d", exitCode))
+	return s.accountResult(r, "SSH", s.account, login, fmt.Sprintf("SSH exit status: %d", exitCode))
 }
 
-// ghCheck verifies that the GitHub CLI's active token belongs to gid.account.
-func (s *session) ghCheck() int {
+// ghCheckTo verifies that the GitHub CLI's active token belongs to
+// gid.account, rendering into r.
+func (s *session) ghCheckTo(r *renderer) int {
 	if _, err := s.probes.lookPath("gh"); err != nil {
-		return s.r.result("FAIL", "GitHub CLI", "gh is unavailable")
+		return r.result("FAIL", "GitHub CLI", "gh is unavailable")
 	}
 	if s.account == "" {
-		return s.r.result("FAIL", "GitHub CLI", "Verification requires gid.account")
+		return r.result("FAIL", "GitHub CLI", "Verification requires gid.account")
 	}
 	login, _ := s.probes.ghLogin()
-	return s.accountResult("GitHub CLI", s.account, login)
+	return s.accountResult(r, "GitHub CLI", s.account, login)
 }

@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/divijg19/Keen/internal/text"
 )
 
 func browseSample() []Repository {
@@ -198,13 +200,13 @@ func TestSliceViewportCellAware(t *testing.T) {
 }
 
 func TestPadStartCells(t *testing.T) {
-	if got := padStartCells("ab", 5); got != "ab   " {
+	if got := text.PadStartCells("ab", 5); got != "ab   " {
 		t.Errorf("pad ascii = %q, want %q", got, "ab   ")
 	}
-	if got := padStartCells("abcdef", 5); got != "abcdef" {
+	if got := text.PadStartCells("abcdef", 5); got != "abcdef" {
 		t.Errorf("over-wide must spill, got %q", got)
 	}
-	if got := stringCellWidth(padStartCells("日本", 6)); got != 6 {
+	if got := text.StringCellWidth(text.PadStartCells("日本", 6)); got != 6 {
 		t.Errorf("padded CJK width = %d, want 6", got)
 	}
 }
@@ -213,8 +215,8 @@ func TestHeaderTruncatesLongTitle(t *testing.T) {
 	long := Repository{Name: strings.Repeat("a", 60), Path: "/x/" + strings.Repeat("a", 60)}
 	out := renderBrowse([]Repository{long}, 1, BrowseDetail, 40)
 	first := strings.Split(out, "\n")[0]
-	if stringCellWidth(first) > 40 {
-		t.Errorf("header line %d cells exceeds width 40: %q", stringCellWidth(first), first)
+	if text.StringCellWidth(first) > 40 {
+		t.Errorf("header line %d cells exceeds width 40: %q", text.StringCellWidth(first), first)
 	}
 	if !strings.Contains(first, "…") {
 		t.Errorf("truncated header must carry an ellipsis: %q", first)
@@ -306,29 +308,29 @@ func TestInteractiveWidthMatrix(t *testing.T) {
 // It also pins that truncation never splits a wide character.
 func TestCellWidthContract(t *testing.T) {
 	for _, r := range []rune{'a', 'Z', '0', 'é', 'ñ', '→', '—', '↑', '↓'} {
-		if got := runeCellWidth(r); got != 1 {
-			t.Errorf("runeCellWidth(%q) = %d, want 1", r, got)
+		if got := text.RuneCellWidth(r); got != 1 {
+			t.Errorf("text.RuneCellWidth(%q) = %d, want 1", r, got)
 		}
 	}
 	for _, r := range []rune{'日', '本', '한', '😀'} {
-		if got := runeCellWidth(r); got != 2 {
-			t.Errorf("runeCellWidth(%q) = %d, want 2", r, got)
+		if got := text.RuneCellWidth(r); got != 2 {
+			t.Errorf("text.RuneCellWidth(%q) = %d, want 2", r, got)
 		}
 	}
 	for _, r := range []rune{'\u0301', '\u200b', '\u200d', '\x00', '\n', '\x1b'} {
-		if got := runeCellWidth(r); got != 0 {
-			t.Errorf("runeCellWidth(%q) = %d, want 0", r, got)
+		if got := text.RuneCellWidth(r); got != 0 {
+			t.Errorf("text.RuneCellWidth(%q) = %d, want 0", r, got)
 		}
 	}
-	if got := stringCellWidth("a日b😀"); got != 6 {
-		t.Errorf("stringCellWidth mixed = %d, want 6 (1+2+1+2)", got)
+	if got := text.StringCellWidth("a日b😀"); got != 6 {
+		t.Errorf("text.StringCellWidth mixed = %d, want 6 (1+2+1+2)", got)
 	}
 	// "a日b" at 2 cells: 日 straddles the ellipsis budget, so only "a…" fits.
-	if got := truncateCells("a日b", 2); got != "a…" {
-		t.Errorf("truncateCells straddle = %q, want %q", got, "a…")
+	if got := text.TruncateCells("a日b", 2); got != "a…" {
+		t.Errorf("text.TruncateCells straddle = %q, want %q", got, "a…")
 	}
-	if got := truncateCells("日本語", 5); got != "日本…" {
-		t.Errorf("truncateCells wide = %q, want %q", got, "日本…")
+	if got := text.TruncateCells("日本語", 5); got != "日本…" {
+		t.Errorf("text.TruncateCells wide = %q, want %q", got, "日本…")
 	}
 }
 
@@ -418,16 +420,16 @@ func TestScrollClampsOffset(t *testing.T) {
 // only when content exceeds the budget, exact fit passes through, degenerate
 // budgets collapse deterministically, and wide characters are never split.
 func TestTruncateCellsContracts(t *testing.T) {
-	if got := truncateCells("abcdef", 4); got != "abc…" {
+	if got := text.TruncateCells("abcdef", 4); got != "abc…" {
 		t.Errorf("truncate ascii = %q, want abc…", got)
 	}
-	if got := truncateCells("abcd", 4); got != "abcd" {
+	if got := text.TruncateCells("abcd", 4); got != "abcd" {
 		t.Errorf("exact fit = %q, want no ellipsis", got)
 	}
-	if got := truncateCells("abcdef", 1); got != "…" {
+	if got := text.TruncateCells("abcdef", 1); got != "…" {
 		t.Errorf("single-cell budget = %q, want ellipsis", got)
 	}
-	if got := truncateCells("abcdef", 0); got != "" {
+	if got := text.TruncateCells("abcdef", 0); got != "" {
 		t.Errorf("zero budget = %q, want empty", got)
 	}
 }
@@ -461,7 +463,7 @@ func TestHeaderIndicatorRightAligned(t *testing.T) {
 	if !strings.HasPrefix(header, "KEEN › REPOSITORIES") {
 		t.Errorf("breadcrumb must stay left: %q", header)
 	}
-	if got := stringCellWidth(header); got != 60 {
+	if got := text.StringCellWidth(header); got != 60 {
 		t.Errorf("header line = %d cells, want 60 (padded flush right)", got)
 	}
 }
@@ -473,8 +475,8 @@ func TestHeaderIndicatorSurvivesLongTitle(t *testing.T) {
 	long := Repository{Name: strings.Repeat("a", 60), Path: "/x/" + strings.Repeat("a", 60)}
 	out := renderBrowse([]Repository{long}, 1, BrowseDetail, 40)
 	first := strings.Split(out, "\n")[0]
-	if stringCellWidth(first) > 40 {
-		t.Errorf("header line %d cells exceeds width 40: %q", stringCellWidth(first), first)
+	if text.StringCellWidth(first) > 40 {
+		t.Errorf("header line %d cells exceeds width 40: %q", text.StringCellWidth(first), first)
 	}
 	if !strings.HasSuffix(first, "2 / 5") {
 		t.Errorf("truncated header must keep its indicator: %q", first)
@@ -1847,16 +1849,16 @@ func TestReadKeyReturnsCompleteRune(t *testing.T) {
 // keystroke.
 func TestUtf8SequenceLen(t *testing.T) {
 	for _, b := range []byte{"a"[0], 0x00, 0x7f, 0x80, 0xBF, 0xC0, 0xC1, 0xF5, 0xFF} {
-		if got := utf8SequenceLen(b); got != 1 {
-			t.Errorf("utf8SequenceLen(%#02x) = %d, want 1", b, got)
+		if got := text.UTF8SequenceLen(b); got != 1 {
+			t.Errorf("text.UTF8SequenceLen(%#02x) = %d, want 1", b, got)
 		}
 	}
 	for _, tc := range []struct {
 		first byte
 		want  int
 	}{{0xC3, 2}, {0xDF, 2}, {0xE6, 3}, {0xEF, 3}, {0xF0, 4}, {0xF4, 4}} {
-		if got := utf8SequenceLen(tc.first); got != tc.want {
-			t.Errorf("utf8SequenceLen(%#02x) = %d, want %d", tc.first, got, tc.want)
+		if got := text.UTF8SequenceLen(tc.first); got != tc.want {
+			t.Errorf("text.UTF8SequenceLen(%#02x) = %d, want %d", tc.first, got, tc.want)
 		}
 	}
 }

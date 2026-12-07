@@ -5,7 +5,6 @@ package keen
 import (
 	"bufio"
 	"os"
-	"strconv"
 	"strings"
 )
 
@@ -36,22 +35,4 @@ func readKey() (keyAction, string, bool) {
 		return keyNone, "", true
 	}
 	return interpretSequence(s), s, true
-}
-
-func terminalWidth() int {
-	if c := os.Getenv("COLUMNS"); c != "" {
-		if n, err := strconv.Atoi(c); err == nil && n > 0 {
-			return n
-		}
-	}
-	return 80
-}
-
-func terminalHeight() int {
-	if c := os.Getenv("LINES"); c != "" {
-		if n, err := strconv.Atoi(c); err == nil && n > 0 {
-			return n
-		}
-	}
-	return 24
 }
