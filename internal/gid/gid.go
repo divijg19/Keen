@@ -11,27 +11,28 @@ import (
 	"github.com/divijg19/Keen/internal/git"
 )
 
-const usageLine = "  Usage: gid [check|ssh|remotes|help|-h|--help]"
+const usageLine = "Usage: gid [check|ssh|remotes|help|-h|--help]"
 
 // Run executes gid in the current working directory.
-func Run(args []string, out io.Writer) int {
-	return RunIn("", args, out)
+func Run(args []string, out, errOut io.Writer) int {
+	return RunIn("", args, out, errOut)
 }
 
 // RunIn executes gid with Git commands rooted at dir ("" means the process
 // working directory), writing the report to out. The directory parameter exists
 // so tests can operate on isolated fixtures without changing the process
 // working directory.
-func RunIn(dir string, args []string, out io.Writer) int {
-	return runWithProbes(dir, args, out, defaultProbes())
+func RunIn(dir string, args []string, out, errOut io.Writer) int {
+	return runWithProbes(dir, args, out, errOut, defaultProbes())
 }
 
 // runWithProbes is RunIn with injectable external capabilities. Tests use it so
 // authentication checks never invoke ssh, gh, or the network.
-func runWithProbes(dir string, args []string, out io.Writer, p probes) int {
+func runWithProbes(dir string, args []string, out, errOut io.Writer, p probes) int {
 	mode, ok := parseMode(args)
 	if !ok {
-		_, _ = fmt.Fprintln(out, usageLine)
+		_, _ = fmt.Fprintln(errOut, usageLine)
+		_, _ = fmt.Fprintln(errOut, "Run 'gid --help' for help.")
 		return 2
 	}
 	r := newRenderer(out)

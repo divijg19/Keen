@@ -61,6 +61,28 @@ func testDeps(call *cloneCall, cloneErr error) deps {
 	}
 }
 
+func TestIsLink(t *testing.T) {
+	cases := map[string]bool{
+		"https://github.com/owner/repo.git":   true,
+		"ssh://git@github.com/owner/repo.git": true,
+		"git://github.com/owner/repo.git":     true,
+		"file:///tmp/repo":                    true,
+		"git@github.com:owner/repo.git":       true,
+		"github.com:owner/repo.git":           true,
+		// The scp-like heuristic also matches a Windows drive path; git
+		// itself decides whether it is a URL or a local path.
+		`C:\repo`:    true,
+		"owner/repo": false,
+		"--depth":    false,
+		"":           false,
+	}
+	for arg, want := range cases {
+		if got := isLink(arg); got != want {
+			t.Errorf("isLink(%q) = %v, want %v", arg, got, want)
+		}
+	}
+}
+
 func TestRunIn(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -102,6 +124,35 @@ func TestRunIn(t *testing.T) {
 		{
 			name: "post-positional flags are clone options", args: []string{"owner", "repo", "--https"},
 			wantCode: 0, wantCalled: true, wantArgs: []string{"--https", "git@github-test:owner/repo.git"},
+		},
+		{
+			name: "https link passthrough", args: []string{"https://github.com/owner/repo.git"},
+			wantCode: 0, wantCalled: true, wantArgs: []string{"https://github.com/owner/repo.git"},
+		},
+		{
+			name: "ssh scp link passthrough", args: []string{"git@github.com:owner/repo.git"},
+			wantCode: 0, wantCalled: true, wantArgs: []string{"git@github.com:owner/repo.git"},
+		},
+		{
+			name: "ssh scheme link passthrough", args: []string{"ssh://git@github.com/owner/repo.git"},
+			wantCode: 0, wantCalled: true, wantArgs: []string{"ssh://git@github.com/owner/repo.git"},
+		},
+		{
+			name: "link with clone options", args: []string{"git@github.com:owner/repo.git", "--depth", "1"},
+			wantCode: 0, wantCalled: true, wantArgs: []string{"--depth", "1", "git@github.com:owner/repo.git"},
+		},
+		{
+			name: "link does not read host config", args: []string{"https://github.com/owner/repo.git"},
+			mutate:   func(t *testing.T, dir string) { mustGit(t, dir, "config", "--unset", "gid.sshHost") },
+			wantCode: 0, wantCalled: true, wantArgs: []string{"https://github.com/owner/repo.git"},
+		},
+		{
+			name: "link rejects host option", args: []string{"--host", "github-work", "git@github.com:owner/repo.git"},
+			wantCode: 2, wantErr: "apply only to OWNER REPO",
+		},
+		{
+			name: "link rejects https option", args: []string{"--https", "git@github.com:owner/repo.git"},
+			wantCode: 2, wantErr: "apply only to OWNER REPO",
 		},
 		{
 			name: "help", args: []string{"--help"},

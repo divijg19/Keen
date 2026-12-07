@@ -10,18 +10,20 @@ gcl OWNER REPO
 gcl --host github-work OWNER REPO
 gcl --https OWNER REPO
 gcl OWNER REPO --depth 1
+gcl git@github.com:OWNER/REPO.git
+gcl https://github.com/OWNER/REPO.git --depth 1
 ```
 
 ## Usage
 
 ```text
-gcl [OPTIONS] OWNER REPO [CLONE_OPTIONS]
+gcl [OPTIONS] <OWNER REPO | LINK> [CLONE_OPTIONS]
 ```
 
 | Option | Meaning |
 |---|---|
-| `-H, --host HOST` | SSH host alias to use instead of `gid.sshHost`. |
-| `--https` | Clone over HTTPS from `github.com` instead of SSH. |
+| `-H, --host HOST` | SSH host alias to use instead of `gid.sshHost` (OWNER REPO form only). |
+| `--https` | Clone over HTTPS from `github.com` instead of SSH (OWNER REPO form only). |
 | `-h, --help` | Show help. |
 
 Options are recognized only before the first positional argument. Everything
@@ -39,11 +41,27 @@ after `OWNER REPO` is passed to `git clone` unchanged, so flags such as
 
 The resulting URL is `git@HOST:OWNER/REPO.git` or the HTTPS form above.
 
+## Links
+
+Instead of `OWNER REPO`, the first positional argument may be a complete clone
+link. Anything containing `://` or matching Git's scp-like `[user@]host:path`
+syntax is treated as a link, including SSH links such as
+`git@github.com:OWNER/REPO.git`.
+
+- The link is passed to `git clone` unchanged; Keen does not rewrite it.
+- `--host` and `--https` do not apply to links and are rejected with a usage
+  error rather than silently ignored.
+- URL validation belongs to Git and SSH for an explicitly supplied link; the
+  alias-to-GitHub policy applies only to the `OWNER REPO` form where `gcl`
+  chooses the host.
+- Clone options still precede the link.
+
 ## Validation
 
 - `OWNER` must be a valid GitHub login (`[A-Za-z0-9][A-Za-z0-9-]*`).
 - `REPO` must match `[A-Za-z0-9_.-]+`.
-- A missing, malformed, or non-GitHub SSH host is rejected before cloning.
+- A missing, malformed, or non-GitHub SSH host is rejected before cloning the
+  `OWNER REPO` form.
 
 ## Exit Status
 

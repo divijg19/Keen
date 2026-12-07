@@ -10,12 +10,14 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
+	"strings"
 
 	"github.com/divijg19/Keen/internal/git"
 	"github.com/divijg19/Keen/internal/github"
 )
 
-const usageLine = "Usage: gcl [OPTIONS] OWNER REPO [CLONE_OPTIONS]"
+const usageLine = "Usage: gcl [OPTIONS] <OWNER REPO | LINK> [CLONE_OPTIONS]"
 
 // CloneFunc performs `git clone` with the given arguments in dir. Tests inject
 // a fake so no test touches the network; production streams Git's own output.
@@ -51,6 +53,7 @@ func RunIn(dir string, args []string, out, errOut io.Writer, d deps) int {
 		return 0
 	case errors.Is(err, errUsage):
 		writeln(errOut, usageLine)
+		writeln(errOut, "Run 'gcl --help' for help.")
 		return 2
 	case err != nil:
 		writeln(errOut, "gcl: "+err.Error())
@@ -62,35 +65,38 @@ func RunIn(dir string, args []string, out, errOut io.Writer, d deps) int {
 		return 127
 	}
 
-	host := opts.Host
-	if !opts.HTTPS {
-		if host == "" {
-			cfg := git.Config{Runner: git.Runner{Dir: dir}}
-			host, _, _ = cfg.Get("gid.sshHost")
+	url := opts.Link
+	if url == "" {
+		host := opts.Host
+		if !opts.HTTPS {
+			if host == "" {
+				cfg := git.Config{Runner: git.Runner{Dir: dir}}
+				host, _, _ = cfg.Get("gid.sshHost")
+			}
+			if host == "" {
+				writeln(errOut, "gcl: no SSH host configured.")
+				writeln(errOut, "Set gid.sshHost or pass --host HOST.")
+				return 2
+			}
+			if !github.ValidHost(host) {
+				writef(errOut, "gcl: invalid SSH host alias: %s\n", host)
+				return 2
+			}
+			ok, err := github.VerifySSHHost(host, d.resolveSSH)
+			if err != nil {
+				writef(errOut, "gcl: could not verify SSH host: %s\n", host)
+				return 2
+			}
+			if !ok {
+				writef(errOut, "gcl: SSH host does not resolve to GitHub: %s\n", host)
+				return 2
+			}
 		}
-		if host == "" {
-			writeln(errOut, "gcl: no SSH host configured.")
-			writeln(errOut, "Set gid.sshHost or pass --host HOST.")
-			return 2
-		}
-		if !github.ValidHost(host) {
-			writef(errOut, "gcl: invalid SSH host alias: %s\n", host)
-			return 2
-		}
-		ok, err := github.VerifySSHHost(host, d.resolveSSH)
-		if err != nil {
-			writef(errOut, "gcl: could not verify SSH host: %s\n", host)
-			return 2
-		}
-		if !ok {
-			writef(errOut, "gcl: SSH host does not resolve to GitHub: %s\n", host)
-			return 2
-		}
-	}
 
-	url := github.HTTPSURL(opts.Owner, opts.Repo)
-	if !opts.HTTPS {
-		url = github.SSHURL(host, opts.Owner, opts.Repo)
+		url = github.HTTPSURL(opts.Owner, opts.Repo)
+		if !opts.HTTPS {
+			url = github.SSHURL(host, opts.Owner, opts.Repo)
+		}
 	}
 	cloneArgs := append(append([]string{}, opts.CloneOptions...), url)
 	if err := d.clone(dir, cloneArgs, out, errOut); err != nil {
@@ -104,10 +110,13 @@ func RunIn(dir string, args []string, out, errOut io.Writer, d deps) int {
 }
 
 type options struct {
-	Host         string
-	HTTPS        bool
-	Owner        string
-	Repo         string
+	Host  string
+	HTTPS bool
+	Owner string
+	Repo  string
+	// Link is a complete clone URL supplied by the user. When set, it is
+	// passed to git clone unchanged and host/https options do not apply.
+	Link         string
 	CloneOptions []string
 }
 
@@ -141,6 +150,17 @@ func parseArgs(args []string) (options, error) {
 		return o, errHelp
 	}
 	rest := fs.Args()
+	if len(rest) < 1 {
+		return o, errUsage
+	}
+	if isLink(rest[0]) {
+		if o.Host != "" || o.HTTPS {
+			return o, validationError{"--host and --https apply only to OWNER REPO, not to a clone link"}
+		}
+		o.Link = rest[0]
+		o.CloneOptions = rest[1:]
+		return o, nil
+	}
 	if len(rest) < 2 {
 		return o, errUsage
 	}
@@ -154,6 +174,19 @@ func parseArgs(args []string) (options, error) {
 	return o, nil
 }
 
+// scpLikePattern matches Git's scp-style SSH syntax (user@host:path or
+// host:path), which has no scheme separator.
+var scpLikePattern = regexp.MustCompile(`^(?:[^@/:]+@)?[^/:]+:.+$`)
+
+// isLink reports whether arg is a complete clone URL rather than an OWNER.
+// Clone options are never links (they start with "-").
+func isLink(arg string) bool {
+	if strings.HasPrefix(arg, "-") {
+		return false
+	}
+	return strings.Contains(arg, "://") || scpLikePattern.MatchString(arg)
+}
+
 // Output helpers discard I/O errors: these streams are the process's own
 // stdout/stderr and a closed stream has no recovery.
 func writef(w io.Writer, format string, args ...any) {
@@ -165,18 +198,23 @@ func writeln(w io.Writer, args ...any) {
 }
 
 func printHelp(out io.Writer) {
-	writeln(out, "Usage: gcl [OPTIONS] OWNER REPO [CLONE_OPTIONS]")
+	writeln(out, "Usage: gcl [OPTIONS] <OWNER REPO | LINK> [CLONE_OPTIONS]")
 	writeln(out)
 	writeln(out, "Options:")
-	writeln(out, "  -H, --host HOST  SSH host alias to use")
-	writeln(out, "      --https      Clone over HTTPS")
+	writeln(out, "  -H, --host HOST  SSH host alias to use (OWNER REPO form only)")
+	writeln(out, "      --https      Clone over HTTPS (OWNER REPO form only)")
 	writeln(out, "  -h, --help       Show this help")
+	writeln(out)
+	writeln(out, "A LINK (for example https://, ssh://, git://, or git@host:path) is")
+	writeln(out, "passed to git clone unchanged.")
 	writeln(out)
 	writeln(out, "Examples:")
 	writeln(out, "  gcl OWNER REPO")
 	writeln(out, "  gcl --host github-work OWNER REPO")
 	writeln(out, "  gcl --https OWNER REPO")
 	writeln(out, "  gcl OWNER REPO --depth 1")
+	writeln(out, "  gcl git@github.com:OWNER/REPO.git")
+	writeln(out, "  gcl https://github.com/OWNER/REPO.git --depth 1")
 }
 
 // runClone is the production clone: Git's stdout/stderr stay attached to the

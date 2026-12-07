@@ -37,6 +37,16 @@ func versionLine() string {
 func parseArgs(args []string) (keen.Options, error) {
 	fs := flag.NewFlagSet("keen", flag.ContinueOnError)
 	fs.SetOutput(os.Stdout)
+	fs.Usage = func() {
+		out := fs.Output()
+		_, _ = fmt.Fprintf(out, "Usage of %s:\n", fs.Name())
+		fs.PrintDefaults()
+		_, _ = fmt.Fprintln(out)
+		_, _ = fmt.Fprintln(out, "Applets (also invocable as keen <applet>):")
+		_, _ = fmt.Fprintln(out, "  gid   Git identity diagnostics")
+		_, _ = fmt.Fprintln(out, "  gcl   Account-aware GitHub clone")
+		_, _ = fmt.Fprintln(out, "  gn    Repository initialization")
+	}
 
 	var opts keen.Options
 	var recentFlag string
@@ -104,7 +114,7 @@ func appletName(argv0 string) string {
 func dispatch(argv0 string, args []string) int {
 	switch appletName(argv0) {
 	case "gid":
-		return gid.Run(args, os.Stdout)
+		return gid.Run(args, os.Stdout, os.Stderr)
 	case "gcl":
 		return gcl.Run(args, os.Stdout, os.Stderr)
 	case "gn":
@@ -113,7 +123,7 @@ func dispatch(argv0 string, args []string) int {
 	if len(args) > 0 {
 		switch args[0] {
 		case "gid":
-			return gid.Run(args[1:], os.Stdout)
+			return gid.Run(args[1:], os.Stdout, os.Stderr)
 		case "gcl":
 			return gcl.Run(args[1:], os.Stdout, os.Stderr)
 		case "gn":
