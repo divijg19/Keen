@@ -14,8 +14,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/divijg19/Keen/internal/account"
 	"github.com/divijg19/Keen/internal/git"
 	"github.com/divijg19/Keen/internal/github"
+	"github.com/divijg19/Keen/internal/pathx"
 	"github.com/divijg19/Keen/internal/style"
 )
 
@@ -57,7 +59,7 @@ func Run(args []string, out, errOut io.Writer) int {
 // RunIn executes gn with relative paths resolved against base and injectable
 // dependencies.
 func RunIn(base string, args []string, out, errOut io.Writer, d deps) int {
-	target, help, err := parseArgs(args)
+	opts, help, err := parseArgs(args)
 	if err != nil {
 		writeln(errOut, usageLine)
 		writeln(errOut, "Run 'gn --help' for help.")
@@ -72,12 +74,14 @@ func RunIn(base string, args []string, out, errOut io.Writer, d deps) int {
 		return 127
 	}
 
-	resolved, err := resolvePath(base, target)
+	resolved, err := resolvePath(base, opts.dir)
 	if err != nil {
 		writef(errOut, "gn: could not resolve path: %v\n", err)
 		return 1
 	}
 	repo := filepath.Base(resolved)
+	// The origin never carries a .git suffix, even when the directory does.
+	remoteRepo := strings.TrimSuffix(repo, ".git")
 
 	st := style.For(out)
 	est := style.For(errOut)
@@ -86,7 +90,7 @@ func RunIn(base string, args []string, out, errOut io.Writer, d deps) int {
 		return 1
 	}
 
-	if !github.ValidRepo(repo) {
+	if !github.ValidRepo(remoteRepo) {
 		writef(errOut, "%s Invalid repository name: %s\n", est.Apply(style.BoldRed, "✗"), repo)
 		return 2
 	}
@@ -94,25 +98,35 @@ func RunIn(base string, args []string, out, errOut io.Writer, d deps) int {
 		writef(errOut, "%s Git repository already exists:\n  %s\n", est.Apply(style.BoldRed, "✗"), resolved)
 		return 1
 	}
-	// Read the configured defaults from the target's Git directory (which may
-	// not exist yet) without inheriting the caller's repository-local config.
-	cfg := git.Config{
-		Runner: git.Runner{Dir: base},
-		GitDir: filepath.Join(resolved, ".git"),
-	}
-	account, _, accountErr := cfg.Get("gid.account")
-	host, _, hostErr := cfg.Get("gid.sshHost")
-	if accountErr != nil || hostErr != nil {
-		err := accountErr
-		if err == nil {
-			err = hostErr
+	// Resolve identity in the global scope for the target path: the enclosing
+	// repository's local configuration must not leak into the new one, while
+	// path mappings and profiles still apply.
+	resolver := account.New(resolved)
+	resolver.Config.Global = true
+	identity, resolveErr := resolver.Resolve(account.Target{Profile: opts.account})
+	if resolveErr != nil {
+		if errors.Is(resolveErr, account.ErrNoProfile) {
+			return fail("Could not resolve GitHub identity. Define [gid \"profile.<login>\"] and gid.defaultProfile.")
 		}
-		return fail("Could not read identity configuration: %v", err)
+		var conflict *account.ConflictError
+		if errors.As(resolveErr, &conflict) {
+			return fail("Could not resolve GitHub identity: %v", resolveErr)
+		}
+		return fail("Could not read identity configuration: %v", resolveErr)
 	}
-	if account == "" || host == "" {
-		return fail("Could not resolve GitHub identity. Set gid.account and gid.sshHost.")
+	login := identity.Profile
+	host := identity.SSHHost
+	if opts.host != "" {
+		if identity.SSHHost != "" && !strings.EqualFold(opts.host, identity.SSHHost) {
+			return fail("SSH host %s does not belong to profile %s (expected %s).",
+				opts.host, identity.Profile, identity.SSHHost)
+		}
+		host = opts.host
 	}
-	if !github.ValidOwner(account) || !github.ValidHost(host) {
+	if login == "" || host == "" {
+		return fail("Could not resolve GitHub identity. Define [gid \"profile.<login>\"] and gid.defaultProfile.")
+	}
+	if !github.ValidOwner(login) || !github.ValidHost(host) {
 		return fail("Invalid GitHub account or SSH host.")
 	}
 	if ok, err := github.VerifySSHHost(host, d.resolveSSH); err != nil {
@@ -121,47 +135,68 @@ func RunIn(base string, args []string, out, errOut io.Writer, d deps) int {
 		return fail("SSH host does not resolve to GitHub: %s", host)
 	}
 
-	if entries, err := os.ReadDir(resolved); err == nil && len(entries) > 0 {
-		writef(errOut, "gn: %s is not empty; initializing in place.\n", resolved)
+	if entries, err := os.ReadDir(resolved); err == nil && len(entries) > 0 && !opts.force {
+		return fail("%s is not empty; pass --force to initialize in place.", resolved)
 	}
 	if err := os.MkdirAll(resolved, 0o755); err != nil {
 		return fail("Could not create directory:\n  %s", resolved)
 	}
 
-	printBanner(out, st, repo)
+	if !opts.printPath {
+		printBanner(out, st, repo)
+	}
 
 	if err := d.init(resolved); err != nil {
 		return fail("Git initialization failed.")
 	}
-	remote := github.SSHURL(host, account, repo)
+	remote := github.SSHURL(host, login, remoteRepo)
 	if err := d.addRemote(resolved, "origin", remote); err != nil {
 		writef(errOut, "%s Could not configure origin.\n", est.Apply(style.BoldRed, "✗"))
 		writef(errOut, "  Repository initialized at %s\n", resolved)
 		return 1
 	}
 
+	if opts.printPath {
+		writeln(out, resolved)
+		return 0
+	}
 	branch, _ := d.branch(resolved)
-	printSummary(out, st, account, resolved, branch, remote)
+	printSummary(out, st, login, resolved, branch, remote)
 	return 0
 }
 
-func parseArgs(args []string) (string, bool, error) {
+// options is gn's parsed command line.
+type options struct {
+	dir       string
+	account   string
+	host      string
+	force     bool
+	printPath bool
+}
+
+func parseArgs(args []string) (options, bool, error) {
+	var o options
 	fs := flag.NewFlagSet("gn", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	var help bool
 	fs.BoolVar(&help, "h", false, "Show this help")
 	fs.BoolVar(&help, "help", false, "Show this help")
+	fs.StringVar(&o.account, "account", "", "GitHub account to use")
+	fs.StringVar(&o.host, "host", "", "SSH host alias to use")
+	fs.BoolVar(&o.force, "force", false, "Initialize a non-empty directory")
+	fs.BoolVar(&o.printPath, "print-path", false, "Print only the resolved path")
 
 	if err := fs.Parse(args); err != nil {
-		return "", false, err
+		return o, false, err
 	}
 	if help {
-		return "", true, nil
+		return o, true, nil
 	}
 	if fs.NArg() != 1 {
-		return "", false, errors.New("expected one directory")
+		return o, false, errors.New("expected one directory")
 	}
-	return fs.Arg(0), false, nil
+	o.dir = fs.Arg(0)
+	return o, false, nil
 }
 
 // resolvePath mirrors Fish's `path resolve`: make the path absolute, resolve
@@ -173,37 +208,22 @@ func resolvePath(base, p string) (string, error) {
 		}
 		p = filepath.Join(base, p)
 	}
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return "", err
-	}
-	existing := abs
-	var rest []string
-	for {
-		if _, err := os.Lstat(existing); err == nil {
-			break
-		} else if !os.IsNotExist(err) {
-			return "", err
-		}
-		parent := filepath.Dir(existing)
-		if parent == existing {
-			break
-		}
-		rest = append([]string{filepath.Base(existing)}, rest...)
-		existing = parent
-	}
-	resolved, err := filepath.EvalSymlinks(existing)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(append([]string{resolved}, rest...)...), nil
+	return pathx.ResolveExisting(p)
 }
 
 func printHelp(out io.Writer) {
-	writeln(out, "Usage: gn <directory>")
+	writeln(out, "Usage: gn [OPTIONS] <directory>")
 	writeln(out)
-	writeln(out, "Initialize a Git repository using gid.account and gid.sshHost.")
-	writeln(out, "The binary prints the path; a sourced shell shim can change directory.")
+	writeln(out, "Initialize a Git repository using the resolved GitHub identity.")
+	writeln(out, "The origin is git@SSH_HOST:ACCOUNT/REPOSITORY.git; no identity is")
+	writeln(out, "pinned in the new repository.")
+	writeln(out)
+	writeln(out, "Options:")
+	writeln(out, "  --account NAME  GitHub account to use")
+	writeln(out, "  --host HOST     SSH host alias to use")
+	writeln(out, "  --force         Initialize a non-empty directory")
+	writeln(out, "  --print-path    Print only the resolved path")
+	writeln(out, "  -h, --help      Show this help")
 	writeln(out)
 	writeln(out, "Examples:")
 	writeln(out, "  gn my-project")

@@ -41,15 +41,14 @@ jobs:
             exit 1
           fi
 
-      # Tags are cut on version branches before their PR merges, so main-only
-      # ancestry would reject the established workflow. Requiring any pushed
-      # branch still catches tags on unreviewed local commits.
-      - name: Require tagged commit on a pushed branch
+      # Tags are cut on main after the release PR merges. Requiring main
+      # ancestry catches tags on unreviewed local commits or feature branches.
+      - name: Require tagged commit on main
         run: |
           set -euo pipefail
-          git fetch --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
-          if ! git branch -r --contains "${GITHUB_SHA}" | grep -q 'origin/'; then
-            echo "Release tags must point to a commit on a pushed branch" >&2
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+            echo "Release tags must point to a commit on main" >&2
             exit 1
           fi
 

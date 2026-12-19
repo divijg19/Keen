@@ -17,10 +17,10 @@ type transportIssue struct {
 }
 
 // validateTransport enforces the GitHub transport policy: a GitHub remote must
-// use SSH as git@<gid.sshHost>, and any alias other than the literal canonical
-// hosts must actually resolve to github.com or ssh.github.com. HTTPS GitHub
-// remotes are policy violations; non-GitHub remotes are outside the policy and
-// produce no diagnostic.
+// use SSH as git@<resolved SSH host>, and any alias other than the literal
+// canonical hosts must actually resolve to github.com or ssh.github.com.
+// HTTPS GitHub remotes are policy violations; non-GitHub remotes are outside
+// the policy and produce no diagnostic.
 func validateTransport(raw, expectedHost string, resolveSSH func(host, user, port string) (string, error)) transportIssue {
 	if strings.HasPrefix(strings.ToLower(raw), "file://") {
 		return transportIssue{code: 4}
@@ -58,7 +58,7 @@ func validateTransport(raw, expectedHost string, resolveSSH func(host, user, por
 	}
 
 	if expectedHost == "" {
-		return transportIssue{message: "Cannot validate GitHub transport; gid.sshHost is unset.", code: 3}
+		return transportIssue{message: "Cannot validate GitHub transport; no SSH host is resolved.", code: 3}
 	}
 	if sshTransport && host == expectedHost && parsed.User == "git" {
 		if parsed.Port != "" && !numeric(parsed.Port) {
@@ -103,7 +103,7 @@ func (s *session) remotes(mode string) int {
 	switch mode {
 	case "info":
 		s.r.section("Remotes")
-	case "remotes":
+	case "remotes", "list":
 		s.r.println()
 	}
 
@@ -119,7 +119,7 @@ func (s *session) remotes(mode string) int {
 	matched := false
 	expectedHost := strings.TrimRight(strings.ToLower(s.sshHost), ".")
 	if mode != "info" && s.sshHost != "" && !github.ValidHost(s.sshHost) {
-		errors = append(errors, "Invalid gid.sshHost: "+s.sshHost)
+		errors = append(errors, "Invalid SSH host: "+s.sshHost)
 	}
 
 	for _, remote := range remotes {
@@ -146,7 +146,7 @@ func (s *session) remotes(mode string) int {
 			for _, url := range urls {
 				display := git.RedactURL(url)
 				fields = append(fields, direction, display)
-				if mode == "info" {
+				if mode == "info" || mode == "list" {
 					continue
 				}
 				issue := validateTransport(url, expectedHost, s.probes.sshConfig)
@@ -166,6 +166,9 @@ func (s *session) remotes(mode string) int {
 		}
 	}
 
+	if mode == "list" {
+		return 0
+	}
 	if mode == "remotes" || (mode == "info" && len(errors) > 0) {
 		s.r.println()
 	}

@@ -112,9 +112,9 @@ func TestConfigPathExpandsHome(t *testing.T) {
 
 func TestConfigWithOrigin(t *testing.T) {
 	dir, cfg := testRepo(t)
-	mustGit(t, dir, "config", "gid.account", "tester")
+	mustGit(t, dir, "config", "test.value", "tester")
 
-	entry, ok, err := cfg.GetWithOrigin("gid.account")
+	entry, ok, err := cfg.GetWithOrigin("test.value")
 	if err != nil || !ok {
 		t.Fatalf("GetWithOrigin = %+v, %v, %v", entry, ok, err)
 	}
@@ -263,14 +263,14 @@ func TestConfigEntriesFor(t *testing.T) {
 func TestConfigGitDirTargetsThatRepository(t *testing.T) {
 	caller, _ := testRepo(t)
 	target, _ := testRepo(t)
-	mustGit(t, caller, "config", "gid.account", "caller")
-	mustGit(t, target, "config", "gid.account", "target")
+	mustGit(t, caller, "config", "test.value", "caller")
+	mustGit(t, target, "config", "test.value", "target")
 
 	cfg := Config{
 		Runner: Runner{Dir: caller},
 		GitDir: filepath.Join(target, ".git"),
 	}
-	got, ok, err := cfg.Get("gid.account")
+	got, ok, err := cfg.Get("test.value")
 	if err != nil || !ok {
 		t.Fatalf("Get = %q, %v, %v", got, ok, err)
 	}

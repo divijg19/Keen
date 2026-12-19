@@ -19,7 +19,7 @@ func gnEnv(t *testing.T) string {
 	t.Setenv("HOME", home)
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "gitconfig"))
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	writeGlobal(t, "[gid]\n\taccount = tester\n\tsshHost = github-test\n")
+	writeGlobal(t, "[gid \"profile.tester\"]\n\tsshHost = github-test\n[gid]\n\tdefaultProfile = tester\n")
 	return t.TempDir()
 }
 
@@ -114,8 +114,8 @@ func TestRunInCreatesRepository(t *testing.T) {
 		}
 	}
 	// Identity pinning is deliberately not part of gn.
-	if got := gitOutput(t, target, "config", "--local", "--get", "gid.account"); got != "" {
-		t.Errorf("gn must not pin gid.account locally, got %q", got)
+	if got := gitOutput(t, target, "config", "--local", "--get", "user.email"); got != "" {
+		t.Errorf("gn must not pin identity locally, got %q", got)
 	}
 }
 
@@ -129,12 +129,12 @@ func TestRunInNonEmptyDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, out, errOut := runGN(t, base, gnDeps(), target)
+	code, out, errOut := runGN(t, base, gnDeps(), "--force", target)
 	if code != 0 {
 		t.Fatalf("exit = %d\nstderr: %s", code, errOut)
 	}
-	if !strings.Contains(errOut, "is not empty; initializing in place") {
-		t.Errorf("stderr missing non-empty note:\n%s", errOut)
+	if strings.Contains(errOut, "not empty") {
+		t.Errorf("--force must not warn about existing content:\n%s", errOut)
 	}
 	if strings.Contains(out, "not empty") {
 		t.Errorf("note must stay on stderr:\n%s", out)
@@ -170,8 +170,7 @@ func TestRunInNonEmptyNoteOnlyAfterValidation(t *testing.T) {
 func TestRunInReadsGlobalNotCallerLocal(t *testing.T) {
 	base := gnEnv(t)
 	mustGit(t, base, "init", "-q")
-	mustGit(t, base, "config", "gid.account", "caller")
-	mustGit(t, base, "config", "gid.sshHost", "caller-host")
+	mustGit(t, base, "config", "gid.defaultProfile", "caller")
 	target := filepath.Join(base, "child")
 
 	code, _, errOut := runGN(t, base, gnDeps(), target)
@@ -237,14 +236,14 @@ func TestRunInErrors(t *testing.T) {
 		{
 			name: "invalid account",
 			setup: func(t *testing.T, base, target string) {
-				writeGlobal(t, "[gid]\n\taccount = bad_account\n\tsshHost = github-test\n")
+				writeGlobal(t, "[gid \"profile.bad_account\"]\n\tsshHost = github-test\n[gid]\n\tdefaultProfile = bad_account\n")
 			},
 			wantCode: 1, wantErr: []string{"Invalid GitHub account or SSH host"},
 		},
 		{
 			name: "invalid host",
 			setup: func(t *testing.T, base, target string) {
-				writeGlobal(t, "[gid]\n\taccount = tester\n\tsshHost = -bad\n")
+				writeGlobal(t, "[gid \"profile.tester\"]\n\tsshHost = -bad\n[gid]\n\tdefaultProfile = tester\n")
 			},
 			wantCode: 1, wantErr: []string{"Invalid GitHub account or SSH host"},
 		},
@@ -320,5 +319,101 @@ func TestRunInErrors(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRunInNonEmptyRequiresForce(t *testing.T) {
+	base := gnEnv(t)
+	target := filepath.Join(base, "existing")
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "keep.txt"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, _, errOut := runGN(t, base, gnDeps(), target)
+	if code != 1 {
+		t.Fatalf("exit = %d, want 1", code)
+	}
+	if !strings.Contains(errOut, "pass --force") {
+		t.Fatalf("stderr missing --force hint:\n%s", errOut)
+	}
+	if _, err := os.Stat(filepath.Join(target, ".git")); err == nil {
+		t.Fatal("repository was initialized without --force")
+	}
+}
+
+func TestRunInPrintPath(t *testing.T) {
+	base := gnEnv(t)
+	target := filepath.Join(base, "silent-project")
+
+	code, out, errOut := runGN(t, base, gnDeps(), "--print-path", target)
+	if code != 0 {
+		t.Fatalf("exit = %d\nstderr: %s", code, errOut)
+	}
+	resolved, err := resolvePath(base, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(out) != resolved {
+		t.Fatalf("stdout = %q, want only %q", out, resolved)
+	}
+}
+
+func TestRunInAccountOverride(t *testing.T) {
+	base := gnEnv(t)
+	writeGlobal(t, `[gid]
+	defaultProfile = tester
+[gid "profile.tester"]
+	sshHost = github-test
+[gid "profile.other"]
+	sshHost = github-other
+`)
+	target := filepath.Join(base, "override-project")
+
+	code, _, errOut := runGN(t, base, gnDeps(), "--account", "other", target)
+	if code != 0 {
+		t.Fatalf("exit = %d\nstderr: %s", code, errOut)
+	}
+	remote := gitOutput(t, target, "remote", "get-url", "origin")
+	if remote != "git@github-other:other/override-project.git" {
+		t.Fatalf("origin = %q", remote)
+	}
+}
+
+func TestRunInHostMustMatchProfile(t *testing.T) {
+	base := gnEnv(t)
+	writeGlobal(t, `[gid "profile.other"]
+	sshHost = github-other
+`)
+	target := filepath.Join(base, "mismatch")
+
+	code, _, errOut := runGN(t, base, gnDeps(), "--account", "other", "--host", "github-divijg19", target)
+	if code != 1 {
+		t.Fatalf("exit = %d, want 1", code)
+	}
+	if !strings.Contains(errOut, "does not belong to profile") {
+		t.Fatalf("stderr = %q", errOut)
+	}
+	if _, err := os.Stat(filepath.Join(target, ".git")); err == nil {
+		t.Fatal("repository was initialized despite the host mismatch")
+	}
+}
+
+func TestRunInTrimsGitSuffixFromOrigin(t *testing.T) {
+	base := gnEnv(t)
+	target := filepath.Join(base, "project.git")
+
+	code, out, errOut := runGN(t, base, gnDeps(), "--print-path", target)
+	if code != 0 {
+		t.Fatalf("exit = %d\nstderr: %s", code, errOut)
+	}
+	if strings.TrimSpace(out) != target {
+		t.Fatalf("stdout = %q, want %q", out, target)
+	}
+	remote := gitOutput(t, target, "remote", "get-url", "origin")
+	if remote != "git@github-test:tester/project.git" {
+		t.Fatalf("origin = %q", remote)
 	}
 }
