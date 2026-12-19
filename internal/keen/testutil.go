@@ -52,7 +52,7 @@ func runGitOutput(t *testing.T, dir string, args ...string) string {
 // mustCreateGitRepo creates a real git repo at path for discovery tests.
 func mustCreateGitRepo(t *testing.T, path string) {
 	t.Helper()
-	if err := os.MkdirAll(path, 0755); err != nil {
+	if err := os.MkdirAll(path, 0o755); err != nil {
 		t.Fatalf("failed to mkdir %s: %v", path, err)
 	}
 	initTestGitRepo(t, path)
@@ -63,10 +63,10 @@ func mustCreateGitRepo(t *testing.T, path string) {
 func writeFileAndCommit(t *testing.T, dir, file, content, message string) string {
 	t.Helper()
 	filePath := filepath.Join(dir, file)
-	if err := os.MkdirAll(filepath.Dir(filePath), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
 		t.Fatalf("failed to mkdir for %s: %v", filePath, err)
 	}
-	if err := os.WriteFile(filePath, []byte(content), 0644); err != nil {
+	if err := os.WriteFile(filePath, []byte(content), 0o644); err != nil {
 		t.Fatalf("failed to write %s: %v", filePath, err)
 	}
 	runGitCommand(t, dir, "add", file)

@@ -18,7 +18,7 @@ func TestEnrich(t *testing.T) {
 		repoDir := t.TempDir()
 		initTestGitRepo(t, repoDir)
 
-		if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# test"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# test"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		runGitCommand(t, repoDir, "add", "README.md")
@@ -50,13 +50,13 @@ func TestEnrich(t *testing.T) {
 		repoDir := t.TempDir()
 		initTestGitRepo(t, repoDir)
 
-		if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# test"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# test"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		runGitCommand(t, repoDir, "add", "README.md")
 		runGitCommand(t, repoDir, "commit", "-m", "initial commit")
 
-		if err := os.WriteFile(filepath.Join(repoDir, "untracked.txt"), []byte("dirty"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(repoDir, "untracked.txt"), []byte("dirty"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 
@@ -77,7 +77,7 @@ func TestEnrich(t *testing.T) {
 		repoDir := t.TempDir()
 		initTestGitRepo(t, repoDir)
 
-		if err := os.WriteFile(filepath.Join(repoDir, "file.txt"), []byte("data"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(repoDir, "file.txt"), []byte("data"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		runGitCommand(t, repoDir, "add", "file.txt")
@@ -129,7 +129,7 @@ func TestEnrich(t *testing.T) {
 		repoDir := t.TempDir()
 		initTestGitRepo(t, repoDir)
 
-		if err := os.WriteFile(filepath.Join(repoDir, "file.txt"), []byte("data"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(repoDir, "file.txt"), []byte("data"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		runGitCommand(t, repoDir, "add", "file.txt")
@@ -163,7 +163,7 @@ func TestEnrich(t *testing.T) {
 		repoDir := t.TempDir()
 		initTestGitRepo(t, repoDir)
 
-		if err := os.WriteFile(filepath.Join(repoDir, "file.txt"), []byte("data"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(repoDir, "file.txt"), []byte("data"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		runGitCommand(t, repoDir, "add", "file.txt")
@@ -189,7 +189,7 @@ func TestEnrich(t *testing.T) {
 		repoDir := t.TempDir()
 		initTestGitRepo(t, repoDir)
 
-		if err := os.WriteFile(filepath.Join(repoDir, "file.txt"), []byte("data"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(repoDir, "file.txt"), []byte("data"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		runGitCommand(t, repoDir, "add", "file.txt")
@@ -223,7 +223,7 @@ func TestEnrich(t *testing.T) {
 		runGitCommand(t, work, "init", "-q")
 		runGitCommand(t, work, "config", "user.email", "test@keen.test")
 		runGitCommand(t, work, "config", "user.name", "Keen Test")
-		if err := os.WriteFile(filepath.Join(work, "base.txt"), []byte("base"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(work, "base.txt"), []byte("base"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		runGitCommand(t, work, "add", "base.txt")
@@ -237,7 +237,7 @@ func TestEnrich(t *testing.T) {
 		runGitCommand(t, peer, "clone", "-q", bare, ".")
 		runGitCommand(t, peer, "config", "user.email", "test@keen.test")
 		runGitCommand(t, peer, "config", "user.name", "Keen Test")
-		if err := os.WriteFile(filepath.Join(peer, "remote.txt"), []byte("remote"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(peer, "remote.txt"), []byte("remote"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		runGitCommand(t, peer, "add", "remote.txt")
@@ -248,7 +248,7 @@ func TestEnrich(t *testing.T) {
 		runGitCommand(t, work, "fetch", "-q", "origin")
 
 		// work commits locally without pulling, so it is ahead AND behind.
-		if err := os.WriteFile(filepath.Join(work, "local.txt"), []byte("local"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(work, "local.txt"), []byte("local"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		runGitCommand(t, work, "add", "local.txt")

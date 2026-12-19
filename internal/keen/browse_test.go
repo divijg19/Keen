@@ -930,7 +930,8 @@ func TestApplyFilterResolvesIdentitiesForVisibleSubset(t *testing.T) {
 func driveKeys(t *testing.T, state *browserState, script []struct {
 	action keyAction
 	raw    string
-}) {
+},
+) {
 	t.Helper()
 	i := 0
 	captureOutput(func() {

@@ -21,7 +21,7 @@ func TestIntegrationCommitHistory(t *testing.T) {
 	t.Run("multiline body and special-char subject", func(t *testing.T) {
 		dir := t.TempDir()
 		initTestGitRepo(t, dir)
-		if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("a\n"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("a\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		runGitCommand(t, dir, "add", "f.txt")
@@ -54,7 +54,7 @@ func TestIntegrationCommitHistory(t *testing.T) {
 	t.Run("empty body", func(t *testing.T) {
 		dir := t.TempDir()
 		initTestGitRepo(t, dir)
-		if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("a\n"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("a\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		runGitCommand(t, dir, "add", "f.txt")
@@ -72,7 +72,7 @@ func TestIntegrationCommitHistory(t *testing.T) {
 	t.Run("merge commit retains all parents", func(t *testing.T) {
 		dir := t.TempDir()
 		initTestGitRepo(t, dir)
-		if err := os.WriteFile(filepath.Join(dir, "base.txt"), []byte("base\n"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "base.txt"), []byte("base\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		runGitCommand(t, dir, "add", "base.txt")
@@ -81,7 +81,7 @@ func TestIntegrationCommitHistory(t *testing.T) {
 
 		// Feature branch with a commit.
 		runGitCommand(t, dir, "checkout", "-b", "feature", "-q")
-		if err := os.WriteFile(filepath.Join(dir, "feature.txt"), []byte("feat\n"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "feature.txt"), []byte("feat\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		runGitCommand(t, dir, "add", "feature.txt")
