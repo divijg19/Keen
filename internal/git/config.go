@@ -17,10 +17,23 @@ type Config struct {
 	// gn reading global identity defaults without inheriting the caller's
 	// local config). Empty means Git's normal discovery from Runner.Dir.
 	GitDir string
+	// Global restricts configuration queries to the global scope
+	// (`git config --global`). Include conditions that need a repository are
+	// therefore not evaluated, and an enclosing repository's local settings are
+	// never inherited. GitDir is ignored when Global is set.
+	Global bool
 }
 
 // run executes one Git command with the optional GitDir override.
 func (c Config) run(args ...string) Result {
+	if c.Global {
+		if len(args) > 0 && args[0] == "config" {
+			// --includes is off by default when a specific file scope is
+			// requested; the global identity lives partly in included files.
+			args = append([]string{"config", "--global", "--includes"}, args[1:]...)
+		}
+		return c.Runner.Run(args...)
+	}
 	if c.GitDir != "" {
 		args = append([]string{"--git-dir", c.GitDir}, args...)
 	}

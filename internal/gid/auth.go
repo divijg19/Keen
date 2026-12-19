@@ -48,7 +48,7 @@ func (s *session) sshCheck() int {
 
 func (s *session) sshCheckTo(r *renderer) int {
 	if s.account == "" || !github.ValidHost(s.sshHost) {
-		return r.result("FAIL", "SSH", "Verification requires gid.account and a valid gid.sshHost")
+		return r.result("FAIL", "SSH", "Verification requires a resolved account and a valid SSH host")
 	}
 	if _, err := s.probes.lookPath("ssh"); err != nil {
 		return r.result("FAIL", "SSH", "ssh is unavailable")
@@ -62,13 +62,13 @@ func (s *session) sshCheckTo(r *renderer) int {
 }
 
 // ghCheckTo verifies that the GitHub CLI's active token belongs to
-// gid.account, rendering into r.
+// the resolved account, rendering into r.
 func (s *session) ghCheckTo(r *renderer) int {
 	if _, err := s.probes.lookPath("gh"); err != nil {
 		return r.result("FAIL", "GitHub CLI", "gh is unavailable")
 	}
 	if s.account == "" {
-		return r.result("FAIL", "GitHub CLI", "Verification requires gid.account")
+		return r.result("FAIL", "GitHub CLI", "Verification requires a resolved account")
 	}
 	login, _ := s.probes.ghLogin()
 	return s.accountResult(r, "GitHub CLI", s.account, login)

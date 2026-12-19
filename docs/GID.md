@@ -1,13 +1,15 @@
 # gid — Git Identity Diagnostics
 
-`gid` is Keen's read-only Git identity applet. It reports the identity Git will
-use, signing configuration, remote transport policy, and where every identity
-setting came from. It never writes configuration, changes authentication, or
-prints credentials.
+`gid` is Keen's Git identity applet. It reports the identity Git will use,
+signing configuration, remote transport policy, and where every identity
+setting came from. It never changes authentication or prints credentials; the
+only write is `gid use`, which manages a path mapping on request.
 
 ```bash
 gid                 # identity, signing, remotes, configuration origins
 gid remotes         # validate GitHub remote transports
+gid use work     # map this directory to a profile
+gid check --offline # validate local configuration only
 gid help            # usage
 
 keen gid            # the same applet through the keen entrypoint
@@ -18,19 +20,23 @@ keen gid            # the same applet through the keen entrypoint
 | Mode | Purpose |
 |---|---|
 | `gid` | Inspect effective and configured identity, signing, remotes, and configuration origins. |
+| `gid account` | Resolve and display the GitHub profile for this directory (`--porcelain`, `--profile`, `--owner`, `--url`). |
 | `gid remotes` | Inspect remotes and validate GitHub SSH transport aliases. |
 | `gid check` | Validate identity and authentication. |
+| `gid check --offline` | Validate local configuration without the SSH/GitHub CLI probes. |
 | `gid ssh` | Verify SSH authentication. |
+| `gid use PROFILE` | Map this directory to a profile in `~/.gitconfig-local` (`--file` overrides). |
+| `gid use --remove` | Remove this directory's mapping. |
 | `gid help`, `-h`, `--help` | Show help. |
 
 `gid check` and `gid ssh` contact the network (SSH and the GitHub CLI). They
-verify the authenticated account against `gid.account` but never change
-configuration or credentials. All modes are read-only.
+verify the authenticated account against the resolved account but never change
+configuration or credentials. `gid check --offline` skips both probes.
 
-Repository modes (`gid`, `gid remotes`, `gid check`) require a Git working
-tree. `gid ssh` needs only the account and SSH configuration, which Git also
-resolves outside a repository, so it can verify a global identity from any
-directory.
+`gid` and `gid remotes` inspect a repository. Outside a working tree, `gid`
+reports the resolved account, transport, and origin, and `gid remotes` says
+there is nothing to inspect. `gid check` runs repository checks only inside a
+tree; `gid ssh` and `gid use` work anywhere.
 
 ## Identity Model
 
@@ -41,23 +47,41 @@ directory.
   `GIT_COMMITTER_IDENT`) and compares it with the identity resolved from
   configuration alone (environment overrides removed,
   `user.useConfigOnly=true`). Git's precedence is never reimplemented.
-- **Account identity** — `gid.account` (GitHub login) and `gid.sshHost` (SSH
-  host alias). These select the SSH key and the GitHub CLI credential for the
-  current directory. Per-directory isolation is normally configured with
-  `includeIf` in Git config, so `gid` reports the scope and origin of every
-  setting rather than assuming a global value.
+- **Account identity** - resolved by the account resolver:
+  `[gid "profile.<login>"]` definitions, `[gid "path:<dir>"]` mappings, and the
+  repository's remotes. These
+  select the SSH key and the GitHub CLI credential for the current directory.
+  Independent sources naming different profiles are an error, never a guess,
+  and the default profile is a fallback rather than a claim.
 
-A GitHub remote is accepted only when it uses SSH as `git@<gid.sshHost>`.
+## Account Resolution
+
+`gid account` resolves, in order: an explicit override (`--profile`,
+`GID_PROFILE`), the subject being acted on (`--owner`, `--url`), the
+repository's remotes (SSH alias or GitHub owner), a path mapping
+(`[gid "path:<dir>"]`), and finally `gid.defaultProfile`. The
+default is a fallback, not a claim, so an explicit subject can select a profile
+from a directory with no stronger signal. Two independent sources naming
+different profiles are refused.
+
+`gid account --porcelain` prints
+`PROFILE<TAB>SSH_HOST<TAB>GH_CONFIG_DIR<TAB>ORIGIN`; a conflict exits `3`.
+Path mappings are managed with `gid use PROFILE` / `gid use --remove`.
+
+The GitHub CLI directory follows a convention unless a profile overrides it:
+`~/.config/gh` for the default profile and `~/.config/gh/<login>` otherwise
+(`ghConfigDir` in `[gid "profile.<login>"]`).
+
+A GitHub remote is accepted only when it uses SSH as `git@<SSH host>`.
 Every alias other than the literal `github.com` / `ssh.github.com` must
 actually resolve (via the local SSH configuration) to one of those hosts.
 A `github-*` name is not trusted by its prefix alone. Non-GitHub remotes are
 outside the policy and are listed without a transport verdict.
 
-Before `gid ssh` connects, it applies the same rule to `gid.sshHost`: a host
-that does not resolve to GitHub fails without opening a connection. When
-`gid.account` or `gid.sshHost` is overridden by repository-local configuration,
-`gid ssh` and `gid check` display that scope and origin, because those values
-select SSH keys and GitHub CLI credentials.
+Before `gid ssh` connects, it applies the same rule to the resolved SSH host:
+a host that does not resolve to GitHub fails without opening a connection.
+The SSH host selects the key and the GitHub CLI credential, so `gid` always
+reports where it was resolved from.
 
 ## Output
 
@@ -79,12 +103,14 @@ aligned under their value column; piped output is never wrapped.
 | Code | Meaning |
 |---|---|
 | `0` | Report produced; `gid check` warnings do not fail. |
-| `1` | A check failed, Git is unavailable, or a repository mode is not in a Git working tree. |
+| `1` | A check failed, Git is unavailable, or account resolution failed. |
 | `2` | Invalid invocation. |
-| `3` | Internal warning result (mapped to `0` by the mode wrappers). |
+| `3` | `gid account`: conflicting GitHub profiles (independent sources disagree). |
 
-`gid check` runs the identity, signing, remote, SSH, and GitHub CLI checks in
-order and summarizes them as `passed · warnings · failed`. It exits `1` only
+`gid check` runs the identity, signing, path-mapping, remote, SSH, and GitHub
+CLI checks in order and summarizes them as `passed · warnings · failed`. The
+set varies with context: outside a repository, repository checks are skipped
+with a warning, and `--offline` skips the network probes. It exits `1` only
 when at least one check fails.
 
 ## Notes

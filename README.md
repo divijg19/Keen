@@ -26,6 +26,8 @@ The identity and cloning applets are available through the same entrypoint:
 
 ```bash
 keen gid                    # Git identity, signing, remotes, and configuration origins
+keen gid account            # Resolve the GitHub profile for this directory
+keen gid use PROFILE        # Map this directory to a profile
 keen gid remotes            # Validate GitHub remote transports
 keen gcl OWNER REPO         # Clone using the configured GitHub identity
 keen gcl LINK              # Clone a full link (https://, ssh://, git@host:path)
@@ -35,8 +37,9 @@ keen gn DIRECTORY           # Initialize a repository with the configured identi
 The installer creates `gid`, `gcl`, and `gn` entrypoints linked to the
 multicall `keen` binary; it can also link a subset (`--applet`, `--all-applets`,
 `--no-applets`) or prompt for a selection. The `keen <applet>` forms are always
-available, and every applet accepts `-version`/`--version`. `gid` is read-only and never
-prints credentials. See the [gid guide](docs/GID.md), [gcl guide](docs/GCL.md),
+available, and every applet accepts `-version`/`--version`. `gid` never prints
+credentials; its only write is `gid use`, which manages a path mapping on
+request. See the [gid guide](docs/GID.md), [gcl guide](docs/GCL.md),
 and [gn guide](docs/GN.md).
 
 ## Modes

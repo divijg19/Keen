@@ -1,6 +1,7 @@
 package gid
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -8,10 +9,109 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/divijg19/Keen/internal/account"
 	"github.com/divijg19/Keen/internal/git"
 )
 
-const usageLine = "Usage: gid [check|ssh|remotes|help|-h|--help]"
+const usageLine = "Usage: gid [check [--offline]|ssh|remotes|use [--file FILE] [--remove] [PROFILE]|help]"
+
+// invocation is gid's parsed command line.
+type invocation struct {
+	mode      string
+	profile   string
+	file      string
+	remove    bool
+	offline   bool
+	porcelain bool
+	help      bool
+	target    account.Target
+}
+
+// parseInvocation accepts the mode words plus `use`'s small option set. Every
+// mode is strict about extra arguments so typos are usage errors.
+func parseInvocation(args []string) (invocation, bool) {
+	var inv invocation
+	if len(args) == 0 {
+		return inv, true
+	}
+	switch args[0] {
+	case "check":
+		inv.mode = "check"
+		for _, a := range args[1:] {
+			if a != "--offline" {
+				return inv, false
+			}
+			inv.offline = true
+		}
+	case "ssh", "remotes", "help", "-h", "--help":
+		if len(args) > 1 {
+			return inv, false
+		}
+		inv.mode = args[0]
+	case "account":
+		inv.mode = "account"
+		for i := 1; i < len(args); i++ {
+			switch a := args[i]; {
+			case a == "--porcelain":
+				inv.porcelain = true
+			case a == "-h" || a == "--help":
+				inv.help = true
+			case a == "--profile", a == "--owner", a == "--url":
+				if i+1 >= len(args) {
+					return inv, false
+				}
+				i++
+				setTarget(&inv.target, a, args[i])
+			case strings.HasPrefix(a, "--profile="),
+				strings.HasPrefix(a, "--owner="),
+				strings.HasPrefix(a, "--url="):
+				flag, value, _ := strings.Cut(a, "=")
+				setTarget(&inv.target, flag, value)
+			default:
+				return inv, false
+			}
+		}
+	case "use":
+		inv.mode = "use"
+		for i := 1; i < len(args); i++ {
+			switch a := args[i]; {
+			case a == "--remove":
+				inv.remove = true
+			case a == "-h" || a == "--help":
+				inv.help = true
+			case a == "--file":
+				if i+1 >= len(args) {
+					return inv, false
+				}
+				i++
+				inv.file = args[i]
+			case strings.HasPrefix(a, "-"):
+				return inv, false
+			case inv.profile == "":
+				inv.profile = a
+			default:
+				return inv, false
+			}
+		}
+		if !inv.help && inv.remove == (inv.profile != "") {
+			return inv, false // exactly one of --remove or PROFILE
+		}
+	default:
+		return inv, false
+	}
+	return inv, true
+}
+
+func setTarget(t *account.Target, flag, value string) {
+	switch flag {
+	case "--profile":
+		t.Profile = value
+	case "--owner":
+		t.Owner = value
+	case "--url":
+		t.URL = value
+	}
+}
 
 // Run executes gid in the current working directory.
 func Run(args []string, out, errOut io.Writer) int {
@@ -29,27 +129,35 @@ func RunIn(dir string, args []string, out, errOut io.Writer) int {
 // runWithProbes is RunIn with injectable external capabilities. Tests use it so
 // authentication checks never invoke ssh, gh, or the network.
 func runWithProbes(dir string, args []string, out, errOut io.Writer, p probes) int {
-	mode, ok := parseMode(args)
+	inv, ok := parseInvocation(args)
 	if !ok {
 		_, _ = fmt.Fprintln(errOut, usageLine)
 		_, _ = fmt.Fprintln(errOut, "Run 'gid --help' for help.")
 		return 2
 	}
 	r := newRenderer(out)
-	if mode == "help" || mode == "-h" || mode == "--help" {
+	if inv.mode == "help" || inv.mode == "-h" || inv.mode == "--help" {
 		printHelp(r)
+		return 0
+	}
+	if inv.help {
+		printSubHelp(r, inv.mode)
 		return 0
 	}
 	if _, err := exec.LookPath("git"); err != nil {
 		return r.result("FAIL", "Git", "git is unavailable")
 	}
-	cfg := git.Config{Runner: git.Runner{Dir: dir}}
-	inside, _ := cfg.InsideWorkTree()
-	// `ssh` needs only account/transport configuration, which Git resolves
-	// outside a repository too. Every other mode inspects a repository.
-	if !inside && mode != "ssh" {
-		return r.result("FAIL", "Git", "Not inside a Git working tree (gid ssh works anywhere)")
+	if inv.mode == "account" {
+		return runAccount(dir, inv, out, errOut)
 	}
+	cfg := git.Config{Runner: git.Runner{Dir: dir}}
+	// use only writes configuration, so it must run even when the current
+	// identity is in a conflicting state it is meant to repair.
+	if inv.mode == "use" {
+		s := &session{cfg: cfg, r: r, probes: p}
+		return s.runUse(inv)
+	}
+	inside, _ := cfg.InsideWorkTree()
 	root, branch := "", ""
 	if inside {
 		var err error
@@ -59,66 +167,145 @@ func runWithProbes(dir string, args []string, out, errOut io.Writer, p probes) i
 		}
 		branch, _ = cfg.Branch()
 	}
-	accountEntry, _, _ := cfg.GetWithOrigin("gid.account")
-	hostEntry, _, _ := cfg.GetWithOrigin("gid.sshHost")
 
-	s := &session{
-		cfg:          cfg,
-		r:            r,
-		probes:       p,
-		root:         root,
-		branch:       branch,
-		account:      accountEntry.Value,
-		sshHost:      hostEntry.Value,
-		accountEntry: accountEntry,
-		hostEntry:    hostEntry,
+	login, sshHost, origin, ghConfigDir, conflict := "", "", "", "", ""
+	resolution, resolveErr := account.New(dir).Resolve(account.Target{})
+	switch {
+	case resolveErr == nil:
+		login, sshHost = resolution.Profile, resolution.SSHHost
+		origin, ghConfigDir = resolution.Origin, resolution.GHConfigDir
+	case errors.Is(resolveErr, account.ErrNoProfile):
+		origin = "no GitHub profile configured"
+	default:
+		var conflictErr *account.ConflictError
+		if !errors.As(resolveErr, &conflictErr) {
+			return r.result("FAIL", "Profile", resolveErr.Error())
+		}
+		// Informational surfaces still work in a conflict; they show it.
+		conflict = conflictErr.Error()
+		origin = "conflicting GitHub profiles"
 	}
 
-	switch mode {
+	s := &session{
+		cfg:         cfg,
+		r:           r,
+		probes:      p,
+		root:        root,
+		branch:      branch,
+		inside:      inside,
+		account:     login,
+		sshHost:     sshHost,
+		origin:      origin,
+		ghConfigDir: ghConfigDir,
+		conflict:    conflict,
+	}
+
+	switch inv.mode {
 	case "ssh":
 		return s.runSSH()
 	case "remotes":
 		return s.runRemotes()
 	case "check":
-		return s.runCheck()
+		return s.runCheck(inv.offline)
 	default:
+		if !inside {
+			return s.runOutside()
+		}
 		return s.runInfo()
 	}
 }
 
 func (s *session) runSSH() int {
 	s.r.heading("GID · SSH")
-	fields := []string{"SSH host", s.sshHost, "Expected", s.account}
-	s.r.fields(2, 12, s.scopeFields(fields)...)
+	if s.conflict != "" {
+		return s.r.result("FAIL", "Profile", s.conflict)
+	}
+	s.r.fields(2, 12, "SSH host", s.sshHost, "Expected", s.account)
 	s.r.println()
 	return s.sshCheck()
 }
 
 func (s *session) runRemotes() int {
 	s.r.heading("GID · Remotes")
+	if !s.inside {
+		s.r.println()
+		s.r.result("WARN", "Remotes", "Not inside a Git working tree")
+		return 0
+	}
+	if s.conflict != "" {
+		s.r.println()
+		s.r.result("FAIL", "Profile", s.conflict)
+		s.remotes("list")
+		return 1
+	}
 	if s.remotes("remotes") == 1 {
 		return 1
 	}
 	return 0
 }
 
-func (s *session) runCheck() int {
+func (s *session) runCheck(offline bool) int {
 	s.r.heading("GID · Check")
-	fields := []string{"Repository", filepath.Base(s.root), "Account", s.account}
-	s.r.fields(2, 12, s.scopeFields(fields)...)
-	return s.check()
+	if s.conflict != "" {
+		return s.r.result("FAIL", "Profile", s.conflict)
+	}
+	fields := []string{"Account", displayValue(s.account)}
+	if s.inside {
+		fields = append([]string{"Repository", filepath.Base(s.root)}, fields...)
+	}
+	if s.origin != "" {
+		fields = append(fields, "Source", displayOrigin(s.origin))
+	}
+	s.r.fields(2, 12, fields...)
+	return s.check(offline)
+}
+
+// runOutside renders what is meaningful outside a repository: the resolved
+// account, its transport, and where it came from.
+func (s *session) runOutside() int {
+	s.r.heading("GID")
+	if s.conflict != "" {
+		s.r.result("FAIL", "Profile", s.conflict)
+	}
+	fields := []string{"Account", displayValue(s.account)}
+	if s.origin != "" {
+		fields = append(fields, "Source", displayOrigin(s.origin))
+	}
+	if s.ghConfigDir != "" {
+		fields = append(fields, "GH config", shortPath(s.ghConfigDir))
+	}
+	s.r.fields(2, 12, fields...)
+	s.noProfileHint()
+	s.r.section("Authentication")
+	s.r.fields(2, 12, "SSH host", displayValue(s.sshHost))
+	s.r.println()
+	s.r.println("  Not inside a Git working tree; configuration only. Run `gid check` for diagnostics.")
+	return 0
 }
 
 func (s *session) runInfo() int {
 	s.r.heading("GID")
-	s.r.fields(2, 12,
+	if s.conflict != "" {
+		s.r.result("FAIL", "Profile", s.conflict)
+	}
+	fields := []string{
 		"Root", shortPath(s.root),
 		"Branch", branchLabel(s.branch),
-		"Account", s.account)
+		"Account", displayValue(s.account),
+	}
+	if s.origin != "" {
+		fields = append(fields, "Source", displayOrigin(s.origin))
+	}
+	s.r.fields(2, 12, fields...)
+	s.noProfileHint()
 	s.identity()
 	s.signingInfo()
 	s.r.section("Authentication")
-	s.r.fields(2, 12, "SSH host", s.sshHost)
+	authFields := []string{"SSH host", displayValue(s.sshHost)}
+	if s.ghConfigDir != "" {
+		authFields = append(authFields, "GH config", shortPath(s.ghConfigDir))
+	}
+	s.r.fields(2, 12, authFields...)
 	remoteStatus := s.remotes("info")
 	s.origins()
 	s.r.println()
@@ -129,20 +316,6 @@ func (s *session) runInfo() int {
 	return 0
 }
 
-func parseMode(args []string) (string, bool) {
-	if len(args) == 0 {
-		return "", true
-	}
-	if len(args) > 1 {
-		return "", false
-	}
-	switch args[0] {
-	case "check", "ssh", "remotes", "help", "-h", "--help":
-		return args[0], true
-	}
-	return "", false
-}
-
 func branchLabel(branch string) string {
 	if branch == "" {
 		return "detached"
@@ -150,43 +323,51 @@ func branchLabel(branch string) string {
 	return branch
 }
 
-type session struct {
-	cfg          git.Config
-	r            *renderer
-	probes       probes
-	root         string
-	branch       string
-	account      string
-	sshHost      string
-	accountEntry git.Entry
-	hostEntry    git.Entry
+// displayValue keeps an empty identity visible instead of rendering a blank
+// column.
+func displayValue(value string) string {
+	if value == "" {
+		return "(none)"
+	}
+	return value
 }
 
-// scopeFields appends advisory fields when gid.account or gid.sshHost comes
-// from repository-local configuration. Those values select SSH keys and gh
-// credentials, so their scope is part of the authentication context even
-// though it does not change the check count.
-func (s *session) scopeFields(fields []string) []string {
-	for _, item := range []struct {
-		key   string
-		entry git.Entry
-	}{
-		{"gid.account", s.accountEntry},
-		{"gid.sshHost", s.hostEntry},
-	} {
-		if item.entry.Scope != "local" && item.entry.Scope != "worktree" {
-			continue
-		}
-		fields = append(fields, item.key, item.entry.Scope+" · "+item.entry.Origin)
+// noProfileHint tells the user what to configure when nothing resolved.
+func (s *session) noProfileHint() {
+	if s.account != "" || s.conflict != "" {
+		return
 	}
-	return fields
+	s.r.println("  Define [gid \"profile.<login>\"] and gid.defaultProfile.")
+}
+
+// displayOrigin shortens resolver origins for humans: file: prefixes are
+// dropped and the home directory becomes ~. Machine output keeps the raw form.
+func displayOrigin(origin string) string {
+	origin = strings.ReplaceAll(origin, "file:", "")
+	if home := os.Getenv("HOME"); home != "" {
+		origin = strings.ReplaceAll(origin, home, "~")
+	}
+	return origin
+}
+
+type session struct {
+	cfg         git.Config
+	r           *renderer
+	probes      probes
+	root        string
+	branch      string
+	inside      bool
+	account     string
+	sshHost     string
+	origin      string
+	ghConfigDir string
+	conflict    string
 }
 
 func (s *session) origins() {
 	s.r.section("Configuration origins")
 
 	keys := []string{
-		"gid.account", "gid.sshHost",
 		"user.name", "user.email", "user.useConfigOnly", "user.signingKey",
 		"commit.gpgSign", "gpg.format", "gpg.ssh.program", "gpg.ssh.defaultKeyCommand",
 		"gpg.ssh.allowedSignersFile",
@@ -244,6 +425,7 @@ func (s *session) origins() {
 
 	var environment []string
 	for _, key := range []string{
+		"GID_PROFILE",
 		"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL",
 		"GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL",
 		"GIT_SSH_COMMAND", "GIT_SSH", "GIT_SSH_VARIANT",
@@ -261,18 +443,44 @@ func (s *session) origins() {
 	}
 }
 
+// printSubHelp renders mode-specific help for `gid account` and `gid use`.
+func printSubHelp(r *renderer, mode string) {
+	switch mode {
+	case "account":
+		r.heading("GID · Account")
+		r.println("  Resolve the GitHub profile for this directory.")
+		r.println()
+		r.println("  Options:")
+		r.println("    --porcelain       PROFILE<TAB>SSH_HOST<TAB>GH_CONFIG_DIR<TAB>ORIGIN")
+		r.println("    --profile NAME    resolve as if NAME were explicit")
+		r.println("    --owner OWNER     resolve as if OWNER/REPO were the target")
+		r.println("    --url URL         resolve as if URL were the target remote")
+	case "use":
+		r.heading("GID · Use")
+		r.println("  Map this directory to a profile, or remove its mapping.")
+		r.println()
+		r.println("  Usage: gid use [--file FILE] PROFILE")
+		r.println("         gid use [--file FILE] --remove")
+	}
+}
+
 func printHelp(r *renderer) {
 	const helpCommand = "gid help, -h, --help"
 	r.heading("GID")
 	r.println("  Git and GitHub identity diagnostics.")
 	r.println()
 	r.println("  check and ssh contact SSH and the GitHub CLI.")
-	r.println("  ssh works outside a Git repository; other modes need a work tree.")
+	r.println("  check --offline skips both probes.")
+	r.println("  account, check, ssh and use work outside a Git repository.")
 	r.println()
 	r.fields(2, len([]rune(helpCommand)),
 		"gid", "Inspect identity and configuration",
+		"gid account", "Resolve the GitHub profile (--porcelain for scripts)",
 		"gid check", "Validate identity and authentication",
+		"gid check --offline", "Validate local configuration only",
 		"gid ssh", "Verify SSH authentication",
 		"gid remotes", "Inspect remote configuration",
+		"gid use PROFILE", "Map this directory to a profile (--file FILE)",
+		"gid use --remove", "Remove this directory's mapping",
 		helpCommand, "Show help")
 }

@@ -6,7 +6,7 @@
 #
 # Examples:
 #   ./install.sh
-#   ./install.sh --version v0.9.4 --bin-dir ~/.local/bin
+#   ./install.sh --version v0.12.0 --bin-dir ~/.local/bin
 #
 # Environment overrides (repository, hosting, and version resolution):
 #   KEEN_INSTALL_REPO            GitHub repository. Defaults to divijg19/Keen.

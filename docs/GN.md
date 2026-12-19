@@ -13,11 +13,15 @@ gn .
 ## Usage
 
 ```text
-gn <directory>
+gn [OPTIONS] <directory>
 ```
 
 | Option | Meaning |
 |---|---|
+| `--account NAME` | GitHub account to use (an explicit override). |
+| `--host HOST` | SSH host alias to use. |
+| `--force` | Initialize a non-empty directory. |
+| `--print-path` | Print only the resolved path (for shell shims). |
 | `-h, --help` | Show help. |
 
 The target is resolved like Fish's `path resolve`: the path becomes absolute,
@@ -26,12 +30,15 @@ preserved.
 
 ## Identity Resolution
 
-- `gid.account` and `gid.sshHost` are read through
-  `git --git-dir=<target>/.git config`, so the caller's repository-local
-  configuration is **not** inherited. Global and `includeIf` configuration
-  still applies, even though the target repository does not exist yet.
-- `gid.account` must be a valid GitHub login and `gid.sshHost` a valid SSH
-  host alias.
+- The account and SSH host come from Keen's account resolver
+  (`gid account`): explicit override, target, repository remotes, path
+  mappings (`[gid "path:..."]`), then the default profile.
+- Resolution for `gn` reads **global scope only**
+  (`git config --global`): the caller's repository-local configuration is not
+  inherited, while path mappings and profile definitions in the global include
+  chain still apply. Include conditions that require a repository are not
+  evaluated.
+- The account must be a valid GitHub login and the SSH host a valid alias.
 - The SSH alias must resolve through the local SSH configuration to
   `github.com` or `ssh.github.com`; a `github-*` prefix is not trusted alone.
 - The origin is `git@HOST:ACCOUNT/REPOSITORY.git`.
@@ -43,23 +50,23 @@ preserved.
 
 - The repository basename must match `[A-Za-z0-9_.-]+`.
 - An existing `<directory>/.git` is an error; nothing is overwritten.
-- An existing non-empty directory without `.git` is initialized in place, with a note on stderr; its contents are preserved.
+- An existing non-empty directory without `.git` requires `--force`; its
+  contents are preserved.
 - The directory is created only after identity and transport validation.
 
 ## Shims and Changing Directory
 
 A compiled process cannot change its parent shell's working directory. The
-binary creates and reports the repository; a sourced shell function performs
-the optional `cd`. Both forms are equivalent.
+binary creates the repository and `--print-path` reports the resolved path; a
+sourced shell function performs the optional `cd`.
 
 Fish:
 
 ```fish
 function gn
-    command keen gn $argv; or return
-    if test (count $argv) -eq 1; and not contains -- $argv[1] -h --help
-        cd -- $argv[1]
-    end
+    set -l target (command keen gn --print-path $argv)
+    or return
+    test (count $target) -eq 1; and test -d $target; and cd -- $target
 end
 ```
 
@@ -67,19 +74,13 @@ POSIX sh:
 
 ```sh
 gn() {
-    command keen gn "$@" || return
-    if [ "$#" -eq 1 ]; then
-        case $1 in
-            -h|--help) ;;
-            *) CDPATH= cd -- "$1" || return ;;
-        esac
+    gn_target=$(command keen gn --print-path "$@") || return
+    if [ -n "$gn_target" ] && [ -d "$gn_target" ]; then
+        CDPATH='' cd -- "$gn_target" || return
     fi
+    unset gn_target
 }
 ```
-
-The shim changes directory only after a successful run with exactly one
-non-help argument. Paths are relative to the shell's unchanged directory, so
-the `cd` lands in the repository the binary created.
 
 For POSIX shells, keep the function in a sourced file (for example
 `~/.config/sh/gn.sh`) and load it from `~/.profile`:

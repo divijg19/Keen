@@ -107,7 +107,7 @@ func TestSSHWorksOutsideWorkTree(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "gitconfig"))
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	global := "[gid]\n\taccount = tester\n\tsshHost = github.com\n"
+	global := "[gid \"profile.tester\"]\n\tsshHost = github.com\n[gid]\n\tdefaultProfile = tester\n"
 	if err := os.WriteFile(filepath.Join(home, "gitconfig"), []byte(global), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -125,29 +125,18 @@ func TestSSHWorksOutsideWorkTree(t *testing.T) {
 	}
 
 	code, out = runGidProbes(t, outside, fakeProbes(successBanner, 1, "tester", true), "remotes")
-	if code != 1 || !strings.Contains(out, "Not inside a Git working tree") {
-		t.Errorf("gid remotes outside worktree = %d, want 1 with diagnostic\n%s", code, out)
-	}
-}
-
-func TestCheckReportsLocalIdentityScope(t *testing.T) {
-	dir := gidFixture(t) // the fixture configures gid.* in the repository
-	code, out := runGidProbes(t, dir, fakeProbes(successBanner, 1, "tester", true), "check")
-	if code != 0 {
-		t.Fatalf("exit = %d, want 0\n%s", code, out)
-	}
-	for _, want := range []string{"gid.account", "gid.sshHost", "local · file:.git/config"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("output missing scope advisory %q:\n%s", want, out)
-		}
+	if code != 0 || !strings.Contains(out, "Not inside a Git working tree") {
+		t.Errorf("gid remotes outside worktree = %d, want 0 with diagnostic\n%s", code, out)
 	}
 }
 
 func TestSSHCheckRequiresIdentity(t *testing.T) {
 	dir := gidFixture(t)
-	gitIn(t, dir, "config", "--unset", "gid.account")
+	if err := os.WriteFile(os.Getenv("GIT_CONFIG_GLOBAL"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	code, out := runGidProbes(t, dir, fakeProbes(successBanner, 1, "tester", true), "ssh")
-	if code != 1 || !strings.Contains(out, "Verification requires gid.account and a valid gid.sshHost") {
+	if code != 1 || !strings.Contains(out, "Verification requires a resolved account and a valid SSH host") {
 		t.Errorf("exit = %d, output:\n%s", code, out)
 	}
 }

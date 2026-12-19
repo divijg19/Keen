@@ -2,7 +2,10 @@
 // slices without depending on the platform.
 package env
 
-import "strings"
+import (
+	"os"
+	"strings"
+)
 
 // Filter returns environ with the named variables removed, preserving order.
 func Filter(environ []string, names ...string) []string {
@@ -22,4 +25,18 @@ func Filter(environ []string, names ...string) []string {
 		out = append(out, entry)
 	}
 	return out
+}
+
+// Lookup returns the last value of key in environ, mirroring exec semantics
+// where a later duplicate wins. A nil environ means the process environment.
+func Lookup(environ []string, key string) string {
+	if environ == nil {
+		return os.Getenv(key)
+	}
+	for i := len(environ) - 1; i >= 0; i-- {
+		if name, value, ok := strings.Cut(environ[i], "="); ok && name == key {
+			return value
+		}
+	}
+	return ""
 }
