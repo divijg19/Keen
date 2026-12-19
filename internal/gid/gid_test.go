@@ -253,8 +253,10 @@ func TestOutsideWorkTree(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("gid exit = %d\n%s", code, out)
 	}
-	for _, want := range []string{"  GID\n", "Account", "work", "SSH host", "github-work",
-		"Not inside a Git working tree", "path map"} {
+	for _, want := range []string{
+		"  GID\n", "Account", "work", "SSH host", "github-work",
+		"Not inside a Git working tree", "path map",
+	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("outside info missing %q:\n%s", want, out)
 		}

@@ -29,6 +29,7 @@ jobs:
         uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          check-latest: true
 
       - name: Check formatting
         run: |
@@ -41,7 +42,7 @@ jobs:
 
       - name: Install golangci-lint
         env:
-          GOLANGCI_VERSION: v2.13.2
+          GOLANGCI_VERSION: v2.16.0
         run: |
           set -euo pipefail
           version="${GOLANGCI_VERSION#v}"
@@ -132,6 +133,7 @@ jobs:
         uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          check-latest: true
 
       # Only GOOS changes which files compile (linux vs !linux build tags);
       # there are no architecture-specific files, so amd64 covers each target.

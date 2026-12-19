@@ -51,7 +51,7 @@ func initRepo(t *testing.T, root, name string) string {
 // two stay consistent.
 func commitFile(t *testing.T, dir, file, content, message, committerDate string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o644); err != nil {
 		t.Fatalf("write %s: %v", file, err)
 	}
 	gitCommand(t, dir, "add", file)
@@ -70,7 +70,7 @@ func commitFile(t *testing.T, dir, file, content, message, committerDate string)
 // working tree dirty.
 func dirtyAfterCommit(t *testing.T, dir, file, content string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o644); err != nil {
 		t.Fatalf("write %s: %v", file, err)
 	}
 }
@@ -199,7 +199,7 @@ func TestEnrichFailureExcludesRepo(t *testing.T) {
 	good := initRepo(t, root, "good-repo")
 	commitFile(t, good, "a.txt", "a\n", "initial", "")
 	broken := filepath.Join(root, "broken-repo")
-	if err := os.MkdirAll(filepath.Join(broken, ".git"), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Join(broken, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 

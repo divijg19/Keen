@@ -33,8 +33,10 @@ const commitHistoryLimit = 20
 // --format. Unit Separator (0x1f) between fields and Record Separator (0x1e)
 // between commits make field boundaries unambiguous even when subjects,
 // bodies or author names contain spaces or punctuation.
-const commitFieldSep = "\x1f"
-const commitRecordSep = "\x1e"
+const (
+	commitFieldSep  = "\x1f"
+	commitRecordSep = "\x1e"
+)
 
 // loadCommitHistory returns the recent commit history for the repository at
 // repoPath, bounded to commitHistoryLimit entries. It is loaded on demand
